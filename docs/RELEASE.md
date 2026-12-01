@@ -53,9 +53,96 @@ Verificação automática (HTTP, metadados, cache, cabeçalhos, indexação):
 npm run verify:deploy -- https://<preview>.vercel.app
 ```
 
-> Se a *Deployment Protection* estiver ativa, os pedidos anónimos recebem
-> 401/redirect para login: usar um *Protection Bypass* criado pelo
-> proprietário, ou validar com sessão no browser.
+### Previews protegidos (Vercel Authentication)
+
+Com a *Deployment Protection* ativa, os pedidos anónimos recebem `302` para
+`https://vercel.com/sso-api`. O `verify:deploy` deteta-o e, em vez de falsas
+falhas da aplicação, reporta `BLOQUEADO` e sai com código **3**. Para validar
+o Preview usa-se o
+[*Protection Bypass for Automation*](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation),
+com duas variáveis **opcionais**, definidas só na sessão do terminal (nunca
+em ficheiros versionados, `.env` partilhados ou no histórico do shell):
+
+| Variável | Conteúdo |
+| --- | --- |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | segredo criado pelo proprietário em Settings → Deployment Protection → Protection Bypass for Automation |
+| `VERCEL_BYPASS_ALLOWED_ORIGINS` | origem(ns) exata(s) do Preview a validar, separadas por vírgulas (ex.: `https://<deployment>.vercel.app`) |
+
+O segredo é enviado **apenas** no cabeçalho `x-vercel-protection-bypass`
+(nunca no URL), **apenas** a uma origem da lista e igual à `<baseUrl>`. Os
+redirects nunca são seguidos automaticamente: cada salto é reautorizado, pelo
+que um redirect para outra origem (incluindo outro deployment Vercel) não o
+recebe. A lista é recusada (código 2) se tiver uma entrada que não seja uma
+origem `https://…vercel.app` pura (sem porta, credenciais, caminho, query) ou
+que seja um domínio/alias de produção (`www.riacanalhairdesign.pt`, apex,
+`ria-canal-hair-design.vercel.app`, `…-git-main-…`). A mensagem indica só a
+posição da entrada e o motivo, nunca o conteúdo (pode ser o segredo colado na
+variável errada). Sem as variáveis, o script comporta-se como antes; com
+`--local`, o bypass é ignorado.
+
+**Confirmar a origem antes de a autorizar.** O formato do hostname não prova
+a que projeto ou ambiente pertence, e o script não consegue verificá-lo:
+
+1. Vercel → projeto `ria-canal-hair-design` → **Deployments** → abrir o deployment.
+2. Confirmar **Environment: Preview** (não *Production*), a **branch** e o
+   **commit** (igual ao HEAD do PR).
+3. Copiar o domínio em **Domains**. Preferir o **URL imutável** do deployment
+   (fixo nesse build); o alias de branch (`…-git-<branch>-…`) passa a apontar
+   para o deployment seguinte a cada push e tem de ser reconfirmado.
+4. Alternativa: `vercel inspect <url>` mostra o *target* (preview), a branch e o commit.
+
+O segredo é pedido sem eco: não fica no comando, no histórico do shell nem
+em ficheiros. Substituir `<deployment>` pelo URL confirmado (o mesmo nas
+duas linhas).
+
+PowerShell (Windows PowerShell 5.1 ou PowerShell 7) — o bloco `finally`
+remove as duas variáveis quando o comando termina, com sucesso ou com erro
+(incluindo segredo rejeitado ou falha do script):
+
+```powershell
+$verifyExit = $null  # sem valor se o comando não chegar a correr
+try {
+  $env:VERCEL_BYPASS_ALLOWED_ORIGINS = "https://<deployment>.vercel.app"
+  $env:VERCEL_AUTOMATION_BYPASS_SECRET = [System.Net.NetworkCredential]::new("", (Read-Host "Segredo" -AsSecureString)).Password
+  npm run verify:deploy -- https://<deployment>.vercel.app
+  $verifyExit = $LASTEXITCODE
+} finally {
+  Remove-Item Env:VERCEL_AUTOMATION_BYPASS_SECRET, Env:VERCEL_BYPASS_ALLOWED_ORIGINS -ErrorAction SilentlyContinue
+}
+"verify:deploy terminou com o código $verifyExit"
+```
+
+Bash — a subshell `( … )` limita as variáveis a esse comando; ao terminar,
+deixam de existir no terminal:
+
+```bash
+(
+  export VERCEL_BYPASS_ALLOWED_ORIGINS="https://<deployment>.vercel.app"
+  IFS= read -rsp "Segredo: " VERCEL_AUTOMATION_BYPASS_SECRET; echo
+  export VERCEL_AUTOMATION_BYPASS_SECRET
+  npm run verify:deploy -- https://<deployment>.vercel.app
+)
+echo "verify:deploy terminou com o código $?"
+```
+
+Limites: as variáveis existem só no processo do terminal (e nos processos
+que este lança enquanto estão definidas); nunca são gravadas no sistema. Se
+o terminal for terminado à força, o bloco de limpeza pode não correr, mas as
+variáveis desaparecem com o processo. Em caso de dúvida, fechar o terminal.
+Se o segredo aparecer em algum ecrã, log ou mensagem, revogá-lo na Vercel.
+
+| Resultado | Significado |
+| --- | --- |
+| `OK` / `FALHA` / `AVISO` | resposta da aplicação, avaliada normalmente |
+| `BLOQUEADO` | confirmado: redirect para `vercel.com/sso-api` (sem segredo, origem não autorizada, ou segredo rejeitado/revogado/de outro projeto) |
+| `INDETERMINADO` | 401/403 ou redirect para outro caminho de `vercel.com`: pode ser proteção, mas sem indicador específico — investigar, não conta como aprovado |
+
+Códigos de saída: `0` sem falhas; `1` falhas da aplicação; `2` uso ou
+configuração inválidos; `3` sem falhas, mas com pedidos bloqueados ou
+indeterminados (**o Preview não está validado**).
+
+Revogar/regenerar o segredo na Vercel invalida-o imediatamente (os
+deployments que o usam como variável de sistema precisam de novo deploy).
 
 | Teste | Resultado esperado | Comando / procedimento | Critério de aceitação | Estado |
 | --- | --- | --- | --- | --- |

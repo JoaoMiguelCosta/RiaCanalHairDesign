@@ -168,7 +168,10 @@ Resumo (procedimento completo, checklist e rollback em
 2. push para uma branch de trabalho (não `main`) e pull request — a CI corre
    e a Vercel cria um Preview Deploy;
 3. validar o Preview Deploy: `npm run verify:deploy -- <url-do-preview>`
-   (HTTP, metadados, cache, cabeçalhos, indexação) + verificação manual de UX;
+   (HTTP, metadados, cache, cabeçalhos, indexação) + verificação manual de UX.
+   Previews protegidos exigem `VERCEL_AUTOMATION_BYPASS_SECRET` e
+   `VERCEL_BYPASS_ALLOWED_ORIGINS` na sessão do terminal (opcionais; ver
+   [docs/RELEASE.md](docs/RELEASE.md#previews-protegidos-vercel-authentication));
 4. merge para `main` só depois de CI verde e Preview validado;
 5. verificar a produção: `npm run verify:deploy -- https://www.riacanalhairdesign.pt --domain`.
 
