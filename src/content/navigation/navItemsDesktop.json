@@ -1,5 +1,4 @@
 [
-  { "label": "INÍCIO", "href": "#Start" },
   { "label": "SOBRE NÓS", "hasDropdown": true },
   { "label": "PORTFÓLIO", "hasDropdown": true },
   { "label": "ESPAÇO", "href": "#Space" },

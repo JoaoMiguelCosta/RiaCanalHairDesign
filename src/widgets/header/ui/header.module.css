@@ -8,7 +8,6 @@
     z-index: 1000;
     width: 100%;
     background-color: #000;
-    border-bottom: 0.5px solid rgba(255, 255, 255, .08);
     min-height: var(--header-h);
 }
 
@@ -16,20 +15,16 @@
 
 
 
+/* Largura, centragem e margens laterais vêm da classe global .container
+   (header.jsx), a mesma do <main>: os limites horizontais do conteúdo do
+   header coincidem com os das secções em todas as larguras e modos
+   (desktop, ≤1024px e compacto), sem regras de dimensionamento duplicadas.
+   A largura máxima do .container é em rem (78rem): acompanha o tamanho de
+   letra do browser, como os espaços em rem do menu e dos ícones (Fase 10). */
 .headerContent {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    /* antes: center */
-    /* 80rem = 1280px com a letra por omissão (16px): sem alteração visual.
-       Em rem, e não em px, para acompanhar o conteúdo (também em rem) quando
-       o utilizador aumenta o tamanho de letra do browser em ecrãs largos; com
-       1280px fixos, os últimos controlos ficavam cortados mesmo com espaço
-       disponível (Fase 10). Junto com os espaços em rem (navMenuDesktop,
-       socialIcons), todo o header escala com a letra: com letra a N %, um
-       ecrã de W px comporta-se como W/N com a letra por omissão. */
-    width: min(80rem, 100% - clamp(1rem, 4vw, 4rem));
-    margin-inline: auto;
     min-height: var(--header-h);
     gap: clamp(.5rem, 2vw, 1.5rem);
 }
@@ -43,19 +38,4 @@ html,
 body {
     scroll-padding-top: var(--header-offset, var(--header-h));
     scroll-behavior: smooth;
-}
-
-/* <= 1024px (tablet & telemóvel) */
-@media (max-width: 64rem) {
-    .headerContent {
-        width: 100%;
-        padding-inline: .5rem;
-    }
-}
-
-/* Modo compacto: o layout de ≤1024px quando o desktop não cabe no ecrã
-   (texto ampliado sem alterar o breakpoint; ver useHeaderCompact) */
-.header[data-compact] .headerContent {
-    width: 100%;
-    padding-inline: .5rem;
 }

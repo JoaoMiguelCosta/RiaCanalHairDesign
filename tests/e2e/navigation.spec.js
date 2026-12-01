@@ -10,6 +10,9 @@ const activeName = (page) =>
 const focusInside = (page, selector) =>
   page.evaluate((sel) => Boolean(document.activeElement?.closest(sel)), selector);
 
+// Logo do header: regresso ao início da Home (substitui a opção "Início")
+const LOGO_NAME = "Ria Canal Hairdesign — voltar ao início";
+
 /** Prime Tab até o elemento com o nome indicado ficar focado. */
 async function tabTo(page, name, max = 30) {
   for (let i = 0; i < max; i++) {
@@ -28,7 +31,6 @@ test.describe("Menu desktop", () => {
     const nav = page.getByRole("navigation", { name: "Navegação principal" });
     const labels = await nav.locator(":scope > ul > li > :is(a, button)").allTextContents();
     expect(labels.map((l) => l.trim())).toEqual([
-      "INÍCIO",
       "SOBRE NÓS",
       "PORTFÓLIO",
       "ESPAÇO",
@@ -37,8 +39,9 @@ test.describe("Menu desktop", () => {
       "CONTACTOS",
     ]);
 
-    await tabTo(page, "INÍCIO");
-    for (const label of labels.slice(1)) {
+    // o logo (regresso ao início) vem imediatamente antes do 1.º item do menu
+    await tabTo(page, LOGO_NAME);
+    for (const label of labels) {
       await page.keyboard.press("Tab");
       expect(await activeName(page)).toBe(label.trim());
     }
@@ -122,6 +125,7 @@ test.describe("Menu mobile (tátil)", () => {
     await expect(nav).toBeVisible();
     await expect(nav).toHaveAccessibleName("Navegação principal");
     await expect(nav.getByRole("link").first()).toBeFocused();
+    await expect(nav.getByRole("link").first()).toHaveText("SOBRE NÓS");
     expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe("hidden");
   });
 
@@ -177,11 +181,97 @@ test.describe("Menu em tablet e mobile pequeno", () => {
       const btn = page.getByRole("button", { name: "Menu de navegação" });
       await expect(btn).toBeVisible();
       await btn.click();
-      await expect(page.locator("#mobile-menu").getByRole("link")).toHaveCount(7);
+      await expect(page.locator("#mobile-menu").getByRole("link")).toHaveCount(6);
       await page.keyboard.press("Escape");
       await expect(btn).toHaveAttribute("aria-expanded", "false");
     });
   }
+});
+
+// Logo = regresso ao início da Home (a opção "Início" foi removida dos menus
+// e do footer). O header e o footer só existem na Home.
+test.describe("Logo como regresso ao início", () => {
+  // Scroll instantâneo (o CSS anula o smooth scroll com movimento reduzido):
+  // verifica-se o destino, não a duração da animação, que sob carga paralela
+  // podia exceder a janela das asserções (falha intermitente observada).
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  });
+
+  const scrollTop = (page) => page.evaluate(() => Math.round(document.scrollingElement.scrollTop));
+
+  /** Afasta-se do topo (secção de contactos) antes de testar o regresso. */
+  async function leaveTop(page) {
+    await page.locator("#Location").scrollIntoViewIfNeeded();
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(500);
+  }
+
+  async function expectBackAtTop(page) {
+    await expect(page).toHaveURL(/#Start$/);
+    await expect.poll(() => scrollTop(page)).toBeLessThanOrEqual(1);
+    await expect(page.locator("#Start")).toBeInViewport();
+  }
+
+  test("a opção \"Início\" não existe no menu desktop, no menu mobile nem no footer", async ({ page }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await gotoHome(page);
+    const nav = page.getByRole("navigation", { name: "Navegação principal" });
+    await expect(nav.getByText(/^in[íi]cio$/i)).toHaveCount(0);
+    await expect(page.locator("footer").getByRole("link", { name: /^in[íi]cio$/i })).toHaveCount(0);
+    await expect(page.locator('header a[href="#Start"], footer a[href="#Start"]')).toHaveCount(2); // os dois logos
+
+    await page.setViewportSize(VIEWPORTS.mobile);
+    await page.getByRole("button", { name: "Menu de navegação" }).click();
+    await expect(page.locator("#mobile-menu").getByText(/^in[íi]cio$/i)).toHaveCount(0);
+  });
+
+  test("desktop: clicar no logo do header volta ao início da página", async ({ page }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await gotoHome(page);
+    const logo = page.locator("header").getByRole("link", { name: LOGO_NAME });
+    await expect(logo).toBeVisible();
+    await leaveTop(page);
+    await logo.click();
+    await expectBackAtTop(page);
+  });
+
+  test("teclado: Enter no logo do header volta ao início", async ({ page, browserName }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await gotoHome(page);
+    await leaveTop(page);
+    const logo = page.locator("header").getByRole("link", { name: LOGO_NAME });
+    // WebKit: Tab não chega aos links; o foco é colocado diretamente
+    if (TAB_SKIPS_LINKS(browserName)) await logo.focus();
+    else await tabTo(page, LOGO_NAME);
+    await expect(logo).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expectBackAtTop(page);
+  });
+
+  test("footer: o logo também volta ao início", async ({ page }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await gotoHome(page);
+    const logo = page.locator("footer").getByRole("link", { name: LOGO_NAME });
+    await logo.scrollIntoViewIfNeeded();
+    await logo.click();
+    await expectBackAtTop(page);
+  });
+});
+
+test.describe("Logo como regresso ao início (tátil)", () => {
+  test.use(touchDevice(VIEWPORTS.mobile));
+
+  test("mobile: tocar no logo do header volta ao início", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" }); // ver nota acima
+    await gotoHome(page);
+    await page.locator("#Location").scrollIntoViewIfNeeded();
+    const logo = page.locator("header").getByRole("link", { name: LOGO_NAME });
+    await logo.tap();
+    await expect(page).toHaveURL(/#Start$/);
+    await expect
+      .poll(() => page.evaluate(() => Math.round(document.scrollingElement.scrollTop)))
+      .toBeLessThanOrEqual(1);
+  });
 });
 
 // Landmarks "Navegação principal": só a navegação visualmente disponível
