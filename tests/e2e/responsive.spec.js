@@ -113,6 +113,74 @@ test.describe("Equipa & Serviços entre 968px e 1200px", () => {
   }
 });
 
+/**
+ * Colunas "pessoa" (foto + nome) e "serviços" do bloco de uma profissional
+ * (Sabrina, Mary): filhos diretos da grelha que contém a foto.
+ */
+const othersBlock = (page, name) =>
+  page.locator("#TeamAndServices").evaluate((section, who) => {
+    const img = [...section.querySelectorAll("img")].find((i) => i.alt.startsWith(`${who} —`));
+    let person = img;
+    while (person.parentElement && getComputedStyle(person.parentElement).display !== "grid") {
+      person = person.parentElement;
+    }
+    const grid = person.parentElement;
+    const services = [...grid.children].find((c) => c !== person);
+    const box = (el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    };
+    return {
+      personFirstInDom: grid.firstElementChild === person,
+      hasButton: Boolean(services.querySelector("button")),
+      person: box(person),
+      services: box(services),
+    };
+  }, name);
+
+// nomes como no alt das fotos ("<nome> — <especialidade>")
+const PEOPLE = ["Sabrina Mara", "Mary"];
+
+// Mary (Unhas) usa a variante invertida: em 2 colunas a foto fica à direita;
+// em coluna única (≤967.98px) a foto e o nome vêm primeiro, como na Sabrina.
+// A ordem no DOM (leitura/foco) é pessoa → serviços em todas as larguras.
+test.describe("Equipa & Serviços: ordem da Sabrina e da Mary", () => {
+  test("968px (2 colunas): layout inalterado — Mary com a foto à direita", async ({ page }) => {
+    await page.setViewportSize({ width: 968, height: 900 });
+    await gotoHome(page);
+    for (const name of PEOPLE) {
+      const b = await othersBlock(page, name);
+      expect(b.personFirstInDom, name).toBe(true);
+      expect(b.hasButton, name).toBe(true);
+      // mesma linha
+      expect(b.person.top, name).toBeLessThan(b.services.bottom);
+      expect(b.services.top, name).toBeLessThan(b.person.bottom);
+    }
+    const sabrina = await othersBlock(page, "Sabrina Mara");
+    expect(sabrina.person.right).toBeLessThanOrEqual(sabrina.services.left + 1);
+    const mary = await othersBlock(page, "Mary");
+    expect(mary.services.right).toBeLessThanOrEqual(mary.person.left + 1);
+  });
+
+  for (const [width, height] of [
+    [967, 900],
+    [966, 900],
+    [820, 1180],
+    [390, 844],
+  ]) {
+    test(`${width}px (coluna única): foto e nome antes dos serviços, como a Sabrina`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoHome(page);
+      for (const name of PEOPLE) {
+        const b = await othersBlock(page, name);
+        expect(b.personFirstInDom, name).toBe(true);
+        expect(b.person.bottom, `${name} @ ${width}px`).toBeLessThanOrEqual(b.services.top + 1);
+      }
+      expect(await horizontalOffenders(page), `${width}px`).toEqual([]);
+    });
+  }
+});
+
 // 844×390 (landscape), 568×320 (landscape pequeno), 320×256 (≈ 1280×1024 a
 // 400%). Antes da Fase 9 o overlay começava em --header-h (acima do fundo
 // real do header), centrava a lista sem scroll e cortava o 1.º e o último item.
@@ -135,7 +203,7 @@ for (const viewport of [
       expect(Math.abs(navTop - headerBottom)).toBeLessThanOrEqual(1);
 
       const links = nav.getByRole("link");
-      await expect(links).toHaveCount(7);
+      await expect(links).toHaveCount(6);
       for (const link of await links.all()) {
         await link.scrollIntoViewIfNeeded();
         await expect(link).toBeInViewport({ ratio: 0.95 }); // tolerância sub-pixel

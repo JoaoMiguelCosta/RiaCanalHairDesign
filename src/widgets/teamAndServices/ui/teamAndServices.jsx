@@ -30,6 +30,7 @@ const {
   HairdresserTitle,
   HairdresserServices,
   others,
+  othersInverted,
   others1,
   others2,
   EsteticaAdvanced,
@@ -63,16 +64,19 @@ const PersonBlock = ({ name, legend, legend1, photo }) => (
   </>
 );
 
-// secção “others” reutilizável (ordem controlada para manter o mesmo layout)
+// secção “others” reutilizável. A ordem no DOM é sempre pessoa → serviços
+// (leitura, leitores de ecrã e coluna única ≤967.98px iguais para todas as
+// profissionais); `inverted` (Mary) só troca as colunas visualmente em 2
+// colunas, via CSS (.othersInverted).
 const OthersSection = ({
   person,
   services,
   servicesModClass, // isSabrina | isMary
   portfolioKey, // "Estética" | "Unhas"
-  inverted = false, // Mary é invertida
+  inverted = false, // Mary: foto à direita em 2 colunas
   onPortfolio,
-}) => {
-  const personColumn = (
+}) => (
+  <div className={inverted ? `${others} ${othersInverted}` : others}>
     <div className={others1}>
       <PersonBlock
         name={person.name}
@@ -81,9 +85,7 @@ const OthersSection = ({
         photo={person.photo}
       />
     </div>
-  );
 
-  const servicesColumn = (
     <div className={others2}>
       <Button onClick={() => onPortfolio(portfolioKey)} className={buttonCls}>
         VER PORTFÓLIO
@@ -94,24 +96,8 @@ const OthersSection = ({
         className={`${EsteticaAdvanced} ${servicesModClass}`}
       />
     </div>
-  );
-
-  return (
-    <div className={others}>
-      {inverted ? (
-        <>
-          {servicesColumn}
-          {personColumn}
-        </>
-      ) : (
-        <>
-          {personColumn}
-          {servicesColumn}
-        </>
-      )}
-    </div>
-  );
-};
+  </div>
+);
 
 const TeamAndServices = () => {
   const goToPortfolio = useGoToPortfolio();

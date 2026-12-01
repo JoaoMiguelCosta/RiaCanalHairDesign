@@ -96,7 +96,9 @@ const Header = () => {
 
   return (
     <header ref={ref} className={styles.header}>
-      <div className={styles.headerContent}>
+      {/* .container (global.css): os mesmos limites horizontais do <main>
+          em todas as larguras; o fundo do <header> continua a toda a largura */}
+      <div className={`container ${styles.headerContent}`}>
         <SignatureMark />
         <NavMenuDesktop />
         <div className={styles.mobileRight}>

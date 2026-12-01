@@ -32,7 +32,9 @@ async function settle(page, locator) {
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.clock.install();
+  // Data fixa: o copyright do footer usa o ano atual; sem isto a baseline do
+  // footer deixaria de coincidir todos os anos.
+  await page.clock.install({ time: new Date("2026-06-15T10:00:00Z") });
   await gotoHome(page);
   await pauseClock(page);
 });

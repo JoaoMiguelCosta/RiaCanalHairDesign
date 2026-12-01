@@ -76,8 +76,8 @@ const Testimonials = () => {
         ))}
       </div>
 
-      {/* O botão de pausa é posicionado à direita das bolinhas sem alterar a
-          sua posição nem a altura da linha */}
+      {/* Linha de controlos abaixo dos cards: bolinhas centradas e botão de
+          pausa à direita, alinhados na vertical (grelha; ver CSS) */}
       <div className={styles.carouselControls}>
         {/* Bolinhas (acima do quote dinâmico): indicador visual apenas, não
             interativo; os testemunhos estão todos legíveis nos cards acima. */}

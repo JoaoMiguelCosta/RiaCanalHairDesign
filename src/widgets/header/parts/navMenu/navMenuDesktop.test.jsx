@@ -113,6 +113,6 @@ describe("NavMenuDesktop (disclosure navigation)", () => {
     window.history.replaceState(null, "", "/#Space");
     const { nav } = setup();
     expect(within(nav).getByRole("link", { name: "ESPAÇO" })).toHaveAttribute("aria-current", "true");
-    expect(within(nav).getByRole("link", { name: "INÍCIO" })).not.toHaveAttribute("aria-current");
+    expect(within(nav).getByRole("link", { name: "INSTAGRAM" })).not.toHaveAttribute("aria-current");
   });
 });

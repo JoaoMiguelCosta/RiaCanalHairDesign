@@ -283,3 +283,46 @@ test("continua a funcionar depois de navegar entre rotas", async ({ page }) => {
   const first = await activeAuthor(page);
   await expect.poll(() => activeAuthor(page), { timeout: 5000 }).not.toBe(first);
 });
+
+// Linha de controlos abaixo dos cards: o botão de pausa não invade os cards
+// (antes ficava 4 px por cima deles), está centrado na vertical com as
+// bolinhas, e as bolinhas ficam centradas em relação ao carrossel.
+test.describe("Controlos abaixo dos cards", () => {
+  for (const [label, viewport] of Object.entries({
+    desktop: VIEWPORTS.desktop,
+    tablet: VIEWPORTS.tablet,
+    mobile: VIEWPORTS.mobile,
+    smallMobile: VIEWPORTS.smallMobile,
+  })) {
+    test(`${label} (${viewport.width}px): botão abaixo dos cards e alinhado com as bolinhas`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await gotoHome(page);
+      await scrollToSection(page, "Testimonials");
+      const g = await pauseBtn(page).evaluate((btn) => {
+        const row = btn.parentElement;
+        const dots = [...row.children].find((c) => c !== btn);
+        const cards = [...row.previousElementSibling.children].map((c) => c.getBoundingClientRect());
+        const carousel = row.previousElementSibling.getBoundingClientRect();
+        const b = btn.getBoundingClientRect();
+        const d = dots.getBoundingClientRect();
+        return {
+          cardsBottom: Math.max(...cards.map((c) => c.bottom)),
+          btnTop: b.top,
+          btnCenterY: (b.top + b.bottom) / 2,
+          dotsCenterY: (d.top + d.bottom) / 2,
+          dotsCenterX: (d.left + d.right) / 2,
+          carouselCenterX: (carousel.left + carousel.right) / 2,
+          dotsRight: d.right,
+          btnLeft: b.left,
+          btnRight: b.right,
+          vw: document.documentElement.clientWidth,
+        };
+      });
+      expect(g.btnTop, "botão por cima dos cards").toBeGreaterThanOrEqual(g.cardsBottom);
+      expect(Math.abs(g.btnCenterY - g.dotsCenterY)).toBeLessThanOrEqual(1);
+      expect(Math.abs(g.dotsCenterX - g.carouselCenterX)).toBeLessThanOrEqual(1);
+      expect(g.btnLeft).toBeGreaterThan(g.dotsRight); // à direita, sem sobrepor
+      expect(g.btnRight).toBeLessThanOrEqual(g.vw);
+    });
+  }
+});
