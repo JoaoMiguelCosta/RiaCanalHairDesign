@@ -8,7 +8,6 @@
     z-index: 1000;
     width: 100%;
     background-color: #000;
-    border-bottom: 0.5px solid rgba(255, 255, 255, .08);
     min-height: var(--header-h);
 }
 
@@ -16,26 +15,27 @@
 
 
 
+/* Largura, centragem e margens laterais vêm da classe global .container
+   (header.jsx), a mesma do <main>: os limites horizontais do conteúdo do
+   header coincidem com os das secções em todas as larguras e modos
+   (desktop, ≤1024px e compacto), sem regras de dimensionamento duplicadas.
+   A largura máxima do .container é em rem (78rem): acompanha o tamanho de
+   letra do browser, como os espaços em rem do menu e dos ícones (Fase 10). */
 .headerContent {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    /* antes: center */
-    width: min(1280px, 100% - clamp(1rem, 4vw, 4rem));
-    margin-inline: auto;
     min-height: var(--header-h);
     gap: clamp(.5rem, 2vw, 1.5rem);
 }
 
-html {
-    scroll-padding-top: var(--header-h);
+/* O scroll é do documento (viewport; ver global.css): scroll-padding e
+   scroll-behavior no <html> aplicam-se ao viewport. Mantêm-se também no
+   <body> para browsers sem overflow:clip, onde o <body> continua a ser o
+   scroll container. --header-offset é a altura real do header sticky
+   (medida em header.jsx), que pode exceder o min-height. */
+html,
+body {
+    scroll-padding-top: var(--header-offset, var(--header-h));
     scroll-behavior: smooth;
-}
-
-/* <= 1024px (tablet & telemóvel) */
-@media (max-width: 64rem) {
-    .headerContent {
-        width: 100%;
-        padding-inline: .5rem;
-    }
 }
