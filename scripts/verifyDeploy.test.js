@@ -41,7 +41,40 @@ const PAGES = new Map([
 ]);
 const NOT_FOUND = page(NOT_FOUND_META);
 
+// MP3 fictício (começa por "ID3", como o ficheiro real) para os pedidos Range
+const AUDIO_PATH = "/audio/IlyaSound_-_Inspiring_Background_Music.mp3";
+const AUDIO = Buffer.concat([Buffer.from("ID3"), Buffer.from(Array.from({ length: 4000 }, (_, i) => (i * 7) % 256))]);
+const MANIFEST = JSON.stringify({ name: "teste", start_url: "/" });
+
+// Perfis de servidor:
+// - VERCEL_LIKE: regras do vercel.json / vite preview (308, maiúsculas → 404,
+//   416 com Content-Range), sem cabeçalhos de plataforma (usado com --local);
+// - VERCEL_REMOTE: o mesmo com os cabeçalhos da Vercel e da aplicação;
+// - NETLIFY: comportamento observado na Netlify com o _headers/_redirects
+//   gerados (301, maiúsculas → 301, /404 → 404, 416 sem Content-Range,
+//   cabeçalhos de segurança, noindex e cache imutável só em assets existentes);
+// - UNKNOWN: aplicação correta sem cabeçalhos que identifiquem a plataforma.
+// Defeitos simuláveis: skip (caminhos sem redirect), dropHtmlQuery (redirect
+// .html perde a query), page404 (código de /404), range ("bad-content-range"
+// ou "corrupt-overlap").
+const IMMUTABLE = { "Cache-Control": "public, max-age=31536000, immutable" };
+const APP_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Frame-Options": "SAMEORIGIN",
+  "Content-Security-Policy": "frame-ancestors 'self'",
+  "Strict-Transport-Security": "max-age=63072000",
+  "X-Robots-Tag": "noindex",
+  "Cache-Control": "public, max-age=0, must-revalidate",
+};
+const VERCEL_LIKE = { redirect: 308, uppercase: "404", contentRange416: true, headers: {}, immutable: {} };
+const VERCEL_REMOTE = { ...VERCEL_LIKE, headers: { Server: "Vercel", ...APP_HEADERS }, immutable: IMMUTABLE };
+const NETLIFY_HEADERS = { Server: "Netlify", "X-Nf-Request-Id": "01TESTEFICTICIO", ...APP_HEADERS };
+const NETLIFY = { redirect: 301, uppercase: "redirect", contentRange416: false, headers: NETLIFY_HEADERS, immutable: IMMUTABLE };
+const UNKNOWN = { ...VERCEL_LIKE, headers: APP_HEADERS, immutable: IMMUTABLE };
+
 let mode = "app";
+let profile = VERCEL_LIKE;
 let requests = [];
 let server;
 let base;
@@ -49,27 +82,63 @@ let base;
 function appResponse(req, res) {
   const url = new URL(req.url, "http://127.0.0.1");
   const send = (status, type, body, headers = {}) => {
-    res.writeHead(status, { "Content-Type": type, ...headers });
+    res.writeHead(status, { ...profile.headers, "Content-Type": type, ...headers });
     res.end(body);
   };
   const redirect = (to) => {
-    res.writeHead(308, { Location: to + url.search });
+    const query = profile.dropHtmlQuery && url.pathname.endsWith(".html") ? "" : url.search;
+    const location = {
+      relative: to + query,
+      absolute: `${base}${to}${query}`, // absoluto para a origem esperada (válido)
+      "other-host": `http://outro-host.invalid:${new URL(base).port}${to}${query}`,
+      fragment: `${to}${query}#fragmento`,
+    }[profile.location ?? "relative"];
+    res.writeHead(profile.redirect, { ...profile.headers, Location: location });
     res.end();
   };
+  const redirects = {
+    "/termos/": "/termos",
+    "/termos.html": "/termos",
+    "/privacidade/": "/privacidade",
+    "/privacidade.html": "/privacidade",
+    "/index.html": "/",
+  };
   if (PAGES.has(url.pathname)) return send(200, "text/html; charset=utf-8", PAGES.get(url.pathname));
-  if (url.pathname === "/termos/" || url.pathname === "/termos.html") return redirect("/termos");
-  if (url.pathname === "/privacidade/") return redirect("/privacidade");
+  if (redirects[url.pathname] && !profile.skip?.includes(url.pathname)) return redirect(redirects[url.pathname]);
+  if (url.pathname === "/Termos" && profile.uppercase === "redirect") return redirect("/termos");
+  if (url.pathname === "/404" && profile.page404) return send(profile.page404, "text/html; charset=utf-8", NOT_FOUND);
   if (url.pathname === "/robots.txt")
     return send(200, "text/plain; charset=utf-8", "User-agent: *\nSitemap: https://www.riacanalhairdesign.pt/sitemap.xml\n");
   if (url.pathname === "/sitemap.xml") return send(200, "application/xml", "<?xml version=\"1.0\"?><urlset></urlset>");
-  if (url.pathname === "/assets/app-test.js") return send(200, "text/javascript", "export {};");
-  if (url.pathname === "/assets/app-test.css") return send(200, "text/css", "body{}");
+  if (url.pathname === "/site.webmanifest") return send(200, "application/manifest+json", MANIFEST);
+  if (url.pathname === "/assets/app-test.js") return send(200, "text/javascript", "export {};", profile.immutable);
+  if (url.pathname === "/assets/app-test.css") return send(200, "text/css", "body{}", profile.immutable);
+  if (url.pathname === AUDIO_PATH) {
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+    if (!range) return send(200, "audio/mpeg", AUDIO);
+    const start = Number(range[1]);
+    const end = Math.min(range[2] ? Number(range[2]) : AUDIO.length - 1, AUDIO.length - 1);
+    if (start >= AUDIO.length) {
+      return send(416, "text/html", "", profile.contentRange416 ? { "Content-Range": `bytes */${AUDIO.length}` } : {});
+    }
+    let body = AUDIO.subarray(start, end + 1);
+    if (profile.range === "corrupt-overlap" && start === 512) body = Buffer.from(body).fill(0xff, 0, 16);
+    const first = profile.range === "bad-content-range" ? start + 1 : start;
+    const total = { "total-too-small": "1000", "total-unsafe": "99999999999999999999" }[profile.range] ?? AUDIO.length;
+    const type = profile.range === "mime-second" && start === 512 ? "text/html" : "audio/mpeg";
+    return send(206, type, body, { "Content-Range": `bytes ${first}-${end}/${total}` });
+  }
   return send(404, "text/html; charset=utf-8", NOT_FOUND);
 }
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
     requests.push({ url: req.url, headers: req.headers });
+    if (mode === "netlify-private") {
+      // Visibilidade privada da Netlify (resposta observada, valores fictícios)
+      res.writeHead(401, { Server: "Netlify", "X-Nf-Request-Id": "01TESTEFICTICIO", "Content-Type": "text/html; charset=utf-8" });
+      return res.end("<!DOCTYPE html><title>Login Redirect</title>");
+    }
     if (mode === "protected") {
       res.writeHead(302, {
         Location: `https://vercel.com/sso-api?url=${encodeURIComponent(`${base}${req.url}`)}&nonce=ficticio`,
@@ -94,6 +163,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   mode = "app";
+  profile = VERCEL_LIKE;
   requests = [];
 });
 
@@ -196,6 +266,185 @@ describe("verifyDeploy.js (integração)", { timeout: TIMEOUT }, () => {
     expect(stdout).toMatch(/^INDETERMINADO +\/ → resposta 401\/403/m);
     expect(stdout).toContain("0 OK, 0 avisos, 0 falhas, 0 bloqueados, 1 indeterminados");
     expect(code).toBe(3);
+  });
+
+  const lines = (stdout, status) => stdout.split("\n").filter((l) => l.startsWith(status));
+
+  describe("Netlify", () => {
+    test("site conforme (301, maiúsculas → 301, /404 → 404, 416 sem Content-Range): código 0", async () => {
+      profile = NETLIFY;
+      const { code, stdout } = await runVerify([base]);
+      expect(stdout).toContain("Plataforma: Netlify");
+      expect(lines(stdout, "FALHA")).toEqual([]);
+      expect(lines(stdout, "AVISO")).toEqual([]);
+      expect(stdout).toMatch(/^OK +\/termos\.html\?ref=abc → 301\/308 \/termos\?ref=abc +HTTP 301/m);
+      expect(stdout).toMatch(/^OK +\/Termos → 301\/308 \/termos \(maiúsculas\) +HTTP 301/m);
+      expect(stdout).toMatch(/^OK +\/404 → 404/m);
+      expect(stdout).toMatch(/^OK +.+ Range fora do ficheiro → 416 +sem Content-Range \(limitação residual aceite\)/m);
+      expect(stdout).toMatch(/^OK +ambiente não oficial não indexável/m);
+      expect(code).toBe(0);
+    });
+
+    test("308 também é permanente: aceite", async () => {
+      profile = { ...NETLIFY, redirect: 308 };
+      const { code, stdout } = await runVerify([base]);
+      expect(lines(stdout, "FALHA")).toEqual([]);
+      expect(stdout).toMatch(/^OK +\/termos\/ → 301\/308 \/termos +HTTP 308/m);
+      expect(code).toBe(0);
+    });
+
+    test.each([302, 307])("redirect temporário %i: FALHA", async (status) => {
+      profile = { ...NETLIFY, redirect: status };
+      const { code, stdout } = await runVerify([base]);
+      expect(lines(stdout, "FALHA").join("\n")).toContain(`/termos/ → 301/308 /termos`);
+      expect(code).toBe(1);
+    });
+
+    test("/404 servido com 200 (regra 404! em falta): FALHA", async () => {
+      profile = { ...NETLIFY, page404: 200 };
+      const { code, stdout } = await runVerify([base]);
+      expect(stdout).toMatch(/^FALHA +\/404 → 404 \(404\.html, noindex\) +HTTP 200/m);
+      expect(code).toBe(1);
+    });
+
+    test("maiúsculas com 404 (sem a normalização observada): FALHA", async () => {
+      profile = { ...NETLIFY, uppercase: "404" };
+      const { code, stdout } = await runVerify([base]);
+      expect(stdout).toMatch(/^FALHA +\/Termos → 301\/308 \/termos \(maiúsculas\) +HTTP 404/m);
+      expect(code).toBe(1);
+    });
+
+    test("sem noindex e com cache imutável genérica (inclui 404 em /assets): FALHA (código 1)", async () => {
+      // Regra genérica /assets/* (o defeito corrigido na Fase C.3.1), aqui em
+      // todas as respostas, e _headers sem X-Robots-Tag
+      const headers = Object.fromEntries(Object.entries(NETLIFY_HEADERS).filter(([k]) => k !== "X-Robots-Tag"));
+      profile = { ...NETLIFY, headers: { ...headers, "Cache-Control": "public, max-age=31536000, immutable" } };
+      const { code, stdout } = await runVerify([base]);
+      const failed = lines(stdout, "FALHA").join("\n");
+      expect(failed).toContain("ambiente não oficial não indexável");
+      expect(failed).toContain("/assets/nao-existe.js → 404 sem cache imutável");
+      expect(failed).toContain("HTML com cache imutável");
+      expect(code).toBe(1);
+    });
+
+    test("site privado (401 da Netlify): BLOQUEADO e código 3, nunca OK; o segredo da Vercel nunca é enviado", async () => {
+      mode = "netlify-private";
+      const { code, stdout, output } = await runVerify([base], { VERCEL_AUTOMATION_BYPASS_SECRET: SECRET });
+      expect(stdout).toContain("Plataforma: Netlify");
+      expect(stdout).toMatch(/^BLOQUEADO +\/ → autenticação da Netlify \(site privado, login Netlify\) +HTTP 401; sem bypass na Netlify/m);
+      expect(stdout).toContain("0 OK, 0 avisos, 0 falhas, 1 bloqueados, 0 indeterminados");
+      expect(code).toBe(3);
+      expect(bypassHeaderSeen()).toBe(false);
+      expectNoLeak(output, [SECRET]);
+    });
+  });
+
+  describe("Vercel: contrato anterior mantido (as diferenças da Netlify não se aplicam)", () => {
+    test("site conforme: 308, maiúsculas → 404, código 0", async () => {
+      profile = VERCEL_REMOTE;
+      const { code, stdout } = await runVerify([base]);
+      expect(stdout).toContain("Plataforma: Vercel");
+      expect(lines(stdout, "FALHA")).toEqual([]);
+      expect(lines(stdout, "AVISO")).toEqual([]);
+      expect(stdout).toMatch(/^OK +\/termos\/ → 308 \/termos +HTTP 308/m);
+      expect(stdout).toMatch(/^OK +\/Termos → 404 \(404\.html, noindex\)/m);
+      expect(code).toBe(0);
+    });
+
+    test("301 em vez de 308: FALHA", async () => {
+      profile = { ...VERCEL_REMOTE, redirect: 301 };
+      const { code, stdout } = await runVerify([base]);
+      expect(stdout).toMatch(/^FALHA +\/termos\/ → 308 \/termos +HTTP 301/m);
+      expect(code).toBe(1);
+    });
+
+    test("maiúsculas com redirect em vez de 404: FALHA", async () => {
+      profile = { ...VERCEL_REMOTE, uppercase: "redirect" };
+      const { code, stdout } = await runVerify([base]);
+      expect(stdout).toMatch(/^FALHA +\/Termos → 404 \(404\.html, noindex\) +HTTP 308/m);
+      expect(code).toBe(1);
+    });
+
+    test("redirects acrescentados ainda não confirmados na Vercel: AVISO, não FALHA", async () => {
+      profile = { ...VERCEL_REMOTE, skip: ["/index.html", "/privacidade.html"], dropHtmlQuery: true };
+      const { code, stdout } = await runVerify([base]);
+      const warned = lines(stdout, "AVISO").join("\n");
+      expect(warned).toContain("/index.html → 308 /");
+      expect(warned).toContain("/privacidade.html → 308 /privacidade");
+      expect(warned).toContain("/termos.html?ref=abc → 308 /termos?ref=abc");
+      expect(stdout).toMatch(/^OK +\/termos\.html → 308 \/termos +HTTP 308/m); // preexistente: continua obrigatório
+      expect(lines(stdout, "FALHA")).toEqual([]);
+      expect(code).toBe(0);
+    });
+  });
+
+  describe("destino dos redirects: origem, caminho, query e sem fragmento", () => {
+    test("Location absoluto para a origem esperada: aceite (como o relativo)", async () => {
+      profile = { ...VERCEL_LIKE, location: "absolute" };
+      const { code, stdout } = await runVerify([base, "--local"]);
+      expect(stdout).toMatch(/^OK +\/termos\/\?ref=abc → 308 \/termos\?ref=abc +HTTP 308/m);
+      expect(lines(stdout, "FALHA")).toEqual([]);
+      expect(code).toBe(0);
+    });
+
+    test.each([
+      ["outro hostname com o mesmo caminho e query", "other-host", /origem http:\/\/outro-host\.invalid/],
+      ["fragmento inesperado", "fragment", /fragmento inesperado/],
+    ])("%s: FALHA, sem seguir o redirect externo", async (_label, location, detail) => {
+      profile = { ...VERCEL_LIKE, location };
+      const { code, stdout } = await runVerify([base, "--local"]);
+      const failed = lines(stdout, "FALHA").join("\n");
+      expect(failed).toContain("/termos/?ref=abc → 308 /termos?ref=abc");
+      expect(failed).toMatch(detail);
+      expect(code).toBe(1);
+      expect(requests.some((r) => r.headers.host?.startsWith("outro-host"))).toBe(false);
+    });
+  });
+
+  describe("local (vite preview): mesmo contrato da Vercel", () => {
+    test.each([302, 307])("redirect temporário %i: FALHA", async (status) => {
+      profile = { ...VERCEL_LIKE, redirect: status };
+      const { code, stdout } = await runVerify([base, "--local"]);
+      expect(stdout).toMatch(new RegExp(`^FALHA +/termos/ → 308 /termos +HTTP ${status}`, "m"));
+      expect(code).toBe(1);
+    });
+
+    test("416 sem Content-Range: FALHA (aceite só na Netlify)", async () => {
+      profile = { ...VERCEL_LIKE, contentRange416: false };
+      const { code, stdout } = await runVerify([base, "--local"]);
+      expect(stdout).toMatch(/^FALHA +.+ Range fora do ficheiro → 416 +sem content-range/m);
+      expect(code).toBe(1);
+    });
+
+    test.each([
+      ["Content-Range incorreto no 206", "bad-content-range", /content-range "bytes 1-1023/],
+      ["bytes sobrepostos diferentes", "corrupt-overlap", /bytes sobrepostos diferentes/],
+      ["tamanho total menor do que os intervalos (/1000)", "total-too-small", /tamanho total incompatível com os intervalos \(1000\)/],
+      ["tamanho total que não é inteiro seguro", "total-unsafe", /tamanho total incompatível/],
+      ["MIME errado na segunda resposta 206", "mime-second", /content-type \(512-1535\) text\/html/],
+    ])("Range: %s → FALHA", async (_label, range, detail) => {
+      profile = { ...VERCEL_LIKE, range };
+      const { code, stdout } = await runVerify([base, "--local"]);
+      const failed = lines(stdout, "FALHA").join("\n");
+      expect(failed).toContain("Range → 206 (intervalos consistentes)");
+      expect(failed).toMatch(detail);
+      expect(code).toBe(1);
+    });
+  });
+
+  test("plataforma não identificada: AVISO explícito e nenhum requisito dependente da plataforma dado como OK", async () => {
+    profile = UNKNOWN;
+    const { code, stdout } = await runVerify([base]);
+    expect(stdout).toContain("Plataforma: não identificada");
+    expect(stdout).toMatch(/^AVISO +plataforma não identificada/m);
+    expect(stdout).toMatch(/^AVISO +\/termos\/ → 301\/308 \/termos +HTTP 308; plataforma não identificada: não comprovado/m);
+    expect(stdout).toMatch(/^AVISO +\/Termos → 404 ou 301\/308 \/termos \(maiúsculas\)/m);
+    expect(stdout).toMatch(/^AVISO +.+ Range fora do ficheiro → 416/m);
+    expect(stdout).toMatch(/^AVISO +ambiente não oficial não indexável/m);
+    expect(stdout).not.toMatch(/^OK +\/(termos\/|Termos|404) /m);
+    expect(stdout).toMatch(/^OK +\/ → 200, HTML e metadados/m); // verificações comuns mantêm-se
+    expect(lines(stdout, "FALHA")).toEqual([]);
+    expect(code).toBe(0); // avisos não alteram a semântica dos códigos de saída
   });
 
   describe("configuração inválida → código 2, sem pedidos e sem valores na saída", () => {

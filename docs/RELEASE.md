@@ -4,6 +4,10 @@ Procedimento para publicar alterações do site com validação prévia. Nada
 aqui é automático: cada passo externo (push, merge, definições da Vercel)
 exige uma decisão explícita do proprietário do projeto.
 
+> A produção continua na **Vercel**; este procedimento (incluindo o
+> rollback) mantém-se válido. A configuração da Netlify, em preparação e
+> ainda não usada em produção, está em [NETLIFY.md](NETLIFY.md).
+
 ## 0. Antes de começar: o que o proprietário deve confirmar na Vercel
 
 A configuração real não está no repositório. Confirmar no dashboard
@@ -52,6 +56,20 @@ Verificação automática (HTTP, metadados, cache, cabeçalhos, indexação):
 ```bash
 npm run verify:deploy -- https://<preview>.vercel.app
 ```
+
+O script deteta a plataforma e, na Vercel, mantém os requisitos desta
+checklist: 308 e `/Termos` → 404. Verifica também:
+- o MIME do manifest;
+- o HSTS;
+- a consistência dos pedidos Range (206/416).
+
+Estes casos dão **aviso** na Vercel, não falha:
+- os redirects acrescentados (`/index.html`, `/privacidade.html`, `.html`
+  com query), até serem confirmados num Preview;
+- `/404` servido com 200;
+- cache imutável num asset inexistente (ver 3.1).
+
+Requisitos por plataforma: [NETLIFY.md §5](NETLIFY.md#5-verifydeploy-na-netlify).
 
 ### Previews protegidos (Vercel Authentication)
 
