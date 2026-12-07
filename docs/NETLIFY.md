@@ -45,11 +45,11 @@ confirmadas depois no build remoto (§1.3): a regra `/404` e o
     `npm install`. O log mostra o resultado da instalação, mas não o comando
     efetivo.
   - O log inclui um aviso do npm sobre scripts de instalação (`allowScripts`,
-    esbuild), por rever (§8).
+    esbuild), em acompanhamento (§8.1).
 - **npm na CI:** a GitHub Actions usa o npm incluído no Node
   (`actions/setup-node`), que pode diferir do 11.21.0 declarado em
   `packageManager` e `NPM_VERSION`. A divergência está aceite
-  provisoriamente (§8).
+  provisoriamente (§8.1).
 - **CI:** o job `quality` valida o `build:netlify` e as salvaguardas de
   indexação (§3).
 - **Inventários:** o build remoto da production branch e o Deploy Preview
@@ -80,14 +80,26 @@ confirmadas depois no build remoto (§1.3): a regra `/404` e o
   `/.netlify/` não são expostos (404).
 - **HSTS:** em `*.netlify.app`, a Netlify serve só o seu cabeçalho e
   substitui o do `_headers` (§3). No domínio próprio continua por validar
-  (§8).
+  (§8.2).
 - **Limitações:** ver §6 (`/404.html` e respostas 416).
 
 ### 1.4 Deploy Previews
 
-- **Elegibilidade:** segundo a configuração da Netlify, só os PRs dirigidos à
-  production branch recebem preview. Com a configuração atual, isso exclui,
-  por exemplo, os PRs para `main`.
+- **Elegibilidade:**
+  - Regra oficial: a branch de destino do PR tem de ser uma production branch
+    ou uma branch com branch deploys ativos
+    ([Deploy Previews](https://docs.netlify.com/deploy/deploy-types/deploy-previews/)).
+  - Observado: um PR dirigido à production branch recebeu um preview em cada
+    push, como esperado.
+  - Também observado: um PR com origem em `validation/pre-production` e
+    destino `main` recebeu um preview quando o seu head avançou, apesar de
+    `main` não ser production branch nem ter branch deploys. O preview ficou
+    privado, com noindex, e não foi publicado.
+  - A causa da diferença face à regra oficial não está esclarecida, e estes
+    dois casos não permitem inferir uma regra geral.
+  - Consequência prática: um PR já existente pode gerar um preview (e um
+    build) quando for atualizado, mesmo que não pareça elegível segundo a
+    documentação.
 - **Origem:** o preview foi criado automaticamente para um PR documental e
   construído a partir do **head do PR** (`pull/<n>/head`), não de um merge
   commit.
@@ -118,13 +130,25 @@ Sobre o WebKit:
   Windows não levam a sessão de autenticação da Netlify (ver
   `tests/e2e/media.spec.js`).
 
-**Não executado:**
-- Navegação interna remota em Firefox e WebKit, por limitação do script de
-  teste: o link do rodapé só aparece depois de scroll. Em local, a navegação
-  funciona nos dois motores, e no Chrome remoto também.
-- Safari real, iOS, Android e toque real. A emulação de viewport (375 px) não
-  equivale a um teste num dispositivo físico, e o WebKit do Playwright não é
-  o Safari.
+**Navegação (Firefox e WebKit do Playwright, Windows; candidato privado):**
+aprovada nos dois motores, independentemente do bloqueio da reprodução de
+média no WebKit.
+- Navegação interna pelos links reais do rodapé para `/termos` e
+  `/privacidade`, sem novo pedido de documento; título e conteúdo corretos;
+  regresso à Home.
+- Carga direta e reload das rotas legais.
+- Viewport de 375 px sem scroll horizontal.
+- Sem erros de consola, pedidos falhados nem imagens partidas; `noindex` em
+  todos os documentos.
+- Quatro ativações foram feitas por teclado (foco e Enter), porque a barra
+  administrativa da Netlify, injetada pela plataforma nos deploys privados
+  vistos por membros da equipa, intercetava o clique nos links do rodapé.
+  - A barra não faz parte da aplicação.
+  - No teste de controlo local, sem a barra, todos os cliques foram normais.
+
+**Não validado:** Safari real, iOS, Android e toque real. A emulação de
+viewport (375 px) não equivale a um teste num dispositivo físico, e o WebKit
+do Playwright não é o Safari.
 
 ## 2. `netlify.toml`
 
@@ -134,7 +158,7 @@ Sobre o WebKit:
 | `build.publish` | `dist` | |
 | `NODE_VERSION` | `24` | igual a `engines.node`; um `.nvmrc`/`.node-version` teria precedência |
 | `NPM_VERSION` | `11.21.0` | igual a `packageManager` (a Netlify não usa o `packageManager` para o npm); confirmado no log do build remoto |
-| `build.processing.html.pretty_urls` | `true` | segundo a documentação, sobrepõe-se à definição da interface; a precedência isolada está por validar (§8) |
+| `build.processing.html.pretty_urls` | `true` | segundo a documentação, sobrepõe-se à definição da interface; a precedência isolada não está demonstrada; o teste foi dispensado (§8.1) |
 
 A coerência com o `package.json` é verificada por teste.
 
@@ -289,8 +313,9 @@ URL preferida, mas não impede que outra cópia seja rastreada ou indexada.
 da Netlify suporta regras com URL completo na origem, que dependem do
 domínio. Isso permitiria, por exemplo, redirecionar `<site>.netlify.app`
 para o domínio oficial. Não está validado como isto se comporta nos
-permalinks. Esta medida e eventual configuração adicional ficam pendentes
-(§8).
+permalinks, e nenhuma proteção por hostname está demonstrada. Avaliar estas
+medidas, para evitar a exposição indexável do subdomínio Netlify, dos
+permalinks e dos deploys não publicados, é um **requisito da Fase D** (§8.2).
 
 **Ativar mais tarde (NÃO ativar nesta fase).** Só no momento da migração
 definitiva, com autorização:
@@ -330,12 +355,27 @@ plataforma estão em `scripts/deployRules.js`, a fonte única. Em resumo:
 | Verificação | Vercel (e `--local`) | Netlify |
 | --- | --- | --- |
 | `/termos/`, `/termos.html`, `/privacidade/` | 308 (obrigatório) | 301 ou 308 |
-| `/index.html`, `/privacidade.html`, `.html` com query | 308; aviso enquanto não for confirmado na Vercel (obrigatório em `--local`) | 301 ou 308 (obrigatório) |
+| `/index.html`, `/privacidade.html`, `.html` com query | 308; nível de aviso (obrigatório em `--local`) | 301 ou 308 (obrigatório) |
 | `/Termos` | 404 (obrigatório) | redirect permanente para `/termos` (obrigatório) |
 | `/404` | aviso se ≠ 404 | 404 (obrigatório) |
 | Range fora do ficheiro | 416 com `Content-Range` | 416, `Content-Range` opcional (não configurável) |
 | asset inexistente com cache imutável | aviso (risco aceite, RELEASE §3.1) | falha |
 | `noindex` fora da produção | aviso (acrescentado pela Vercel) | obrigatório |
+
+**Redirects acrescentados na Vercel (validados em dezembro de 2026).** No
+Preview protegido de `validation/pre-production` (merge commit do PR #9),
+observado com acesso autenticado:
+- `/index.html`, `/privacidade.html`, `/termos.html` e as variantes com query
+  devolvem um único `308` para a rota limpa, no mesmo hostname e com a query
+  preservada;
+- o destino responde 200 e não há ciclos.
+
+Nesse Preview, `verify:deploy` (com o bypass de RELEASE.md §2) terminou com
+código 0: 31 OK, 3 avisos e 0 falhas. Os 3 avisos correspondem a
+comportamentos conhecidos da Vercel aceites com nível de aviso (ver a tabela
+acima e RELEASE.md §3.1), que a configuração da Netlify já trata como
+requisito. Os níveis de `scripts/deployRules.js` não mudaram: na Vercel, os
+redirects acrescentados continuam com nível de aviso.
 
 Comum a todas as plataformas:
 
@@ -476,35 +516,51 @@ qualquer ambiente. Os passos 3 e 5 distinguem o projeto experimental
 
 Na Vercel, o rollback continua descrito no [RELEASE.md §4](RELEASE.md#4-rollback).
 
-## 8. Validações pendentes (antes de qualquer migração definitiva)
+## 8. Decisões técnicas e validações pendentes
 
-**Tipo:**
-- *requisito*: tem de estar validado antes da publicação definitiva;
-- *decisão técnica*: escolha a tomar, sem alteração obrigatória;
+### 8.1 Decisões técnicas (dezembro de 2026)
+
+| Tema | Decisão |
+| --- | --- |
+| Precedência isolada de `pretty_urls` | Dispensar o teste adicional. O comportamento HTTP com Pretty URLs está aprovado (§1.1, §1.3), e a interface e o `netlify.toml` têm o mesmo valor. A precedência isolada do `netlify.toml` **não** está demonstrada. |
+| npm | Manter, por agora, as versões atuais: o npm incluído no Node na CI e o 11.21.0 na Netlify (§1.2). A instalação e o build passam nos dois ambientes com o mesmo lockfile, mas não está demonstrado que as dependências instaladas sejam integralmente iguais. |
+| `allowScripts` | Manter em acompanhamento. Uma autorização futura de scripts de instalação exige analisar, pacote a pacote, a necessidade, a versão e a proveniência; nunca uma autorização geral. |
+| CRLF | Manter a limitação documentada (§1.2), sem alterar finais de linha. |
+| `favicon.ico` | Melhoria opcional, recomendada antes da migração, com autorização separada (§9). |
+| Rollback | Não repetir o ensaio experimental (§7). |
+| Custo do rollback | Manter a discrepância em acompanhamento (§7) e preservar a reserva de 45 créditos. |
+
+### 8.2 Validações pendentes
+
+**Categorias:**
+- *preparação*: requisito a cumprir na Fase D, antes de publicar no domínio oficial;
+- *após disponibilização*: só pode ser verificado com o serviço público, e é necessário antes de dar a migração por encerrada;
+- *dispositivos*: depende de dispositivos físicos indisponíveis;
 - *acompanhamento*: a rever, sem bloquear;
-- *opcional*: melhoria ou teste não obrigatório.
+- *opcional*: melhoria não obrigatória.
 
-**Quando:** na próxima fase de validação (C.6, no projeto experimental), ou
-dependente da migração (domínio próprio, acesso público), de dispositivos
-indisponíveis ou do suporte.
+| O quê | Como | Categoria |
+| --- | --- | --- |
+| Medidas complementares de indexação | avaliar e decidir medidas para o subdomínio `netlify.app`, os permalinks e os deploys não publicados (§4); nenhuma proteção por hostname está demonstrada | preparação |
+| Política de indexação dos deploys candidatos | antes de publicar um deploy ou de fazer um rollback, a política desse deploy é conhecida e validada no seu permalink (§4, §7). Não exige executar um rollback só para testar outra política; qualquer publicação ou rollback continua a exigir autorização explícita | preparação |
+| Ativação da indexação | as três condições de §4, com a variável só no contexto Production | preparação |
+| Sequência da migração | domínio, DNS e certificado: a ordem das operações será definida na Fase D. Não se assume que o certificado do domínio próprio possa ser emitido antes de todas as alterações de DNS | preparação |
+| `verify:deploy` no domínio oficial | `npm run verify:deploy -- https://www.riacanalhairdesign.pt --domain` | após disponibilização |
+| HTTPS e HSTS no domínio próprio | confirmar `max-age=63072000` do `_headers` (em `*.netlify.app` prevalece o da Netlify, um único cabeçalho) | após disponibilização |
+| Indexação por hostname | tabela de §4: domínio oficial, subdomínio `netlify.app`, permalinks e deploys não publicados | após disponibilização |
+| TLS com clientes só-RSA | o certificado `*.netlify.app` é só ECDSA; confirmar o do domínio próprio | após disponibilização |
+| Reprodução de média no WebKit | reprodução, seek e Range com o site acessível, ou num Mac com sessão | após disponibilização |
+| Safari real, iOS, Android e toque | UX, média, Range e gestos em Safari macOS, iPhone e Android reais ([RELEASE.md §2 e §3.1](RELEASE.md#2-checklist-do-preview-deploy)) | dispositivos |
+| Discrepância de custo do rollback | esclarecimento pela Netlify (§7) | acompanhamento (suporte, por autorizar) |
+| Avisos `allowScripts` | rever os avisos do log do build (§1.2, §8.1) | acompanhamento |
+| Elegibilidade dos Deploy Previews | registar previews inesperados quando PRs existentes são atualizados (§1.4) | acompanhamento |
+| `favicon.ico` | proposta de §9 | opcional |
 
-| O quê | Como | Tipo | Quando |
-| --- | --- | --- | --- |
-| Navegação interna remota em Firefox e WebKit | script com scroll até ao rodapé antes do clique, em sessão autenticada | requisito | C.6 (prioritário) |
-| Vercel: redirects acrescentados | `/index.html`, `/privacidade.html` e `.html` com query num Preview da Vercel (hoje são aviso) | requisito | C.6 (prioritário) |
-| Precedência isolada de `pretty_urls` | mesmo comportamento com a definição da interface desligada | opcional (exige alterar a configuração e um novo build) | C.6 |
-| Uniformização do npm | mesma versão na CI e na Netlify (§1.2) | decisão técnica | C.6 |
-| Avisos `allowScripts` do npm | rever os avisos do log do build (§1.2) | acompanhamento | C.6 |
-| `favicon.ico` | proposta de §9, ainda não implementada | opcional (com autorização) | C.6 |
-| HSTS do `_headers` no domínio próprio | confirmar `max-age=63072000` (em `*.netlify.app` prevalece o da Netlify, um único cabeçalho) | requisito | migração |
-| Indexação por hostname | tabela de §4: domínio oficial, subdomínio `netlify.app`, permalinks e deploys não publicados; decisão sobre medidas complementares | requisito | migração |
-| Política de indexação dos deploys candidatos | antes de publicar um deploy ou de fazer um rollback, a política desse deploy é conhecida e validada no seu permalink (§4, §7). Não exige executar um rollback só para testar outra política; qualquer publicação ou rollback continua a exigir autorização explícita | requisito | migração |
-| Domínio, DNS e certificados | configuração e HTTPS; clientes só-RSA (o certificado `*.netlify.app` é só ECDSA) | requisito | migração |
-| Reprodução WebKit sem a proteção privada | reprodução, seek e Range no WebKit com o site acessível | requisito | migração (acesso público) ou Mac com sessão |
-| Safari real, iOS, Android e toque | UX, média, Range e gestos em Safari macOS, iPhone e Android reais ([RELEASE.md §2 e §3.1](RELEASE.md#2-checklist-do-preview-deploy)) | requisito | dispositivos indisponíveis |
-| Discrepância de custo do rollback | esclarecimento pela Netlify (§7) | acompanhamento | suporte, por autorizar |
+## 9. Proposta (não implementada, opcional): `favicon.ico`
 
-## 9. Proposta (não implementada): `favicon.ico`
+**Recomendação:** tratar antes da migração, com autorização separada.
+- **Benefício:** sem o ficheiro, a Netlify serve o seu ícone em `/favicon.ico`. Depois da migração, esse ícone apareceria no domínio oficial a quem pede o ficheiro diretamente, como alguns crawlers, leitores e favoritos.
+- **Custo:** um ficheiro novo, um commit e um build, sem alterações de código.
 
 Opções, por ordem de preferência:
 
