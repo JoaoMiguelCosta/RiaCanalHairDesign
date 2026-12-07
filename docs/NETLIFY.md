@@ -126,6 +126,11 @@ a sequência gerar → apagar `index.html` → gerar de novo).
 **Determinismo:** a mesma entrada produz os mesmos bytes, com LF, ordenação
 por código e sem datas.
 
+**CI:** o job `quality` corre `npm run build:netlify` com
+`ALLOW_SEARCH_INDEXING=false` e falha se `dist/_headers` ou `dist/_redirects`
+faltarem ou estiverem vazios, ou se o `_headers` não tiver
+`X-Robots-Tag: noindex`.
+
 ## 4. Indexação
 
 Por omissão, **todas** as respostas levam `X-Robots-Tag: noindex`. O
