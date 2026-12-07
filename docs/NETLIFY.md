@@ -2,13 +2,16 @@
 
 > **Estado:** a migração **não está concluída**. A produção continua na
 > Vercel; o `vercel.json` e o [RELEASE.md](RELEASE.md) (incluindo o rollback)
-> mantêm-se válidos. Este documento descreve o que o repositório já contém
-> para a Netlify, o que foi observado e o que falta validar.
+> mantêm-se válidos. Existe um projeto Netlify Free **experimental e
+> privado**, ligado ao GitHub, que não serve tráfego público. Este documento
+> descreve o que o repositório contém para a Netlify, o que foi validado
+> nesse projeto (dezembro de 2026) e o que falta validar.
 
-## 1. O que foi observado (projeto experimental, deploys manuais)
+## 1. O que foi validado (projeto experimental, dezembro de 2026)
 
-Observado num projeto Netlify Free **privado**, com cópias do build
-publicadas pela CLI (`--no-build`) e sem integração GitHub:
+### 1.1 Deploys manuais (sem integração GitHub)
+
+Observado com cópias do build publicadas pela CLI (`--no-build`):
 
 - os 83 ficheiros servidos são idênticos aos locais (comparação byte a byte);
 - Range: 206 com os bytes iguais aos do ficheiro local; TLS 1.2/1.3;
@@ -23,9 +26,105 @@ publicadas pela CLI (`--no-build`) e sem integração GitHub:
 - `site.webmanifest` com `Content-Type: application/manifest+json`;
 - cabeçalhos de segurança e `X-Robots-Tag: noindex` em todas as respostas.
 
-A configuração gerada pelo repositório é igual à observada, **exceto** em
-duas linhas que ainda não foram publicadas (§8):
-`Strict-Transport-Security` no `_headers` e a regra `/404` no `_redirects`.
+A configuração gerada pelo repositório é igual à observada, mais duas linhas
+confirmadas depois no build remoto (§1.3): a regra `/404` e o
+`Strict-Transport-Security`.
+
+### 1.2 Integração GitHub e build remoto
+
+- **Associação:** através da Netlify GitHub App, com acesso limitado a este
+  repositório.
+- **Branches:** a production branch experimental é `validation/pre-production`.
+  Os Deploy Previews estão ativos e não há branch deploys adicionais.
+- **Publicação:** o projeto é privado e o auto publishing está **bloqueado**.
+  Um build de produção fica pronto no seu permalink, mas não é publicado.
+- **Build:** usa o `netlify.toml` (§2), com o comando `npm run build:netlify`.
+  - O log mostra Node 24 e o npm da imagem substituído por 11.21.0
+    (`NPM_VERSION`), seguido da linha `[netlify-config]` do gerador.
+  - Segundo a documentação da Netlify, as dependências são instaladas com
+    `npm install`. O log mostra o resultado da instalação, mas não o comando
+    efetivo.
+  - O log inclui um aviso do npm sobre scripts de instalação (`allowScripts`,
+    esbuild), por rever (§8).
+- **npm na CI:** a GitHub Actions usa o npm incluído no Node
+  (`actions/setup-node`), que pode diferir do 11.21.0 declarado em
+  `packageManager` e `NPM_VERSION`. A divergência está aceite
+  provisoriamente (§8).
+- **CI:** o job `quality` valida o `build:netlify` e as salvaguardas de
+  indexação (§3).
+- **Inventários:** o build remoto da production branch e o Deploy Preview
+  documental servem os mesmos ficheiros, com hashes iguais.
+- **Windows vs. Linux:** um build local em Windows difere do build remoto
+  apenas nos ficheiros de texto (HTML, manifest), nos nomes com hash dos
+  chunks JS/CSS e no `_headers` que os lista. Os binários são idênticos.
+  - Isto é compatível com a conversão para CRLF no checkout em Windows
+    (`core.autocrlf`), mas não está demonstrado que seja a única causa.
+  - Por isso, só se comparam hashes de builds do mesmo ambiente.
+
+### 1.3 HTTP e segurança (build remoto, por publicar)
+
+- **Rotas:** `/`, `/termos` e `/privacidade` devolvem 200, com canonical para
+  o domínio oficial.
+- **Redirects:** `.html`, barra final e maiúsculas devolvem `301` para a rota
+  limpa, num só salto, com a query preservada e no mesmo hostname.
+- **`/404`:** devolve um HTTP 404 real, com o `404.html`.
+- **Cache dos assets:**
+  - os assets existentes devolvem 200 com
+    `public, max-age=31536000, immutable`;
+  - os assets e URLs inexistentes devolvem 404 com
+    `public, max-age=0, must-revalidate`.
+- **Manifest:** é servido com `application/manifest+json`.
+- **Cabeçalhos de segurança e noindex:** presentes em todas as respostas da
+  aplicação, incluindo as 404.
+- **Ficheiros de configuração:** `netlify.toml`, `_headers`, `_redirects` e
+  `/.netlify/` não são expostos (404).
+- **HSTS:** em `*.netlify.app`, a Netlify serve só o seu cabeçalho e
+  substitui o do `_headers` (§3). No domínio próprio continua por validar
+  (§8).
+- **Limitações:** ver §6 (`/404.html` e respostas 416).
+
+### 1.4 Deploy Previews
+
+- **Elegibilidade:** segundo a configuração da Netlify, só os PRs dirigidos à
+  production branch recebem preview. Com a configuração atual, isso exclui,
+  por exemplo, os PRs para `main`.
+- **Origem:** o preview foi criado automaticamente para um PR documental e
+  construído a partir do **head do PR** (`pull/<n>/head`), não de um merge
+  commit.
+- **Privacidade, noindex e checks:**
+  - o preview fica privado (401 sem login Netlify) e tem `X-Robots-Tag:
+    noindex`;
+  - os checks da Netlify no GitHub (*Header rules*, *Redirect rules*) passam.
+- **`verify:deploy` sem autenticação:** devolve `BLOQUEADO`, com código 3
+  (§5).
+- **Publicação principal:** com o auto publishing bloqueado, nenhum preview
+  nem build de produção alterou o deploy publicado.
+
+### 1.5 Multimédia e compatibilidade (build remoto, privado)
+
+| Ambiente | Resultado |
+| --- | --- |
+| Chrome real (Windows) | aprovado: carregamento diferido (0 pedidos de média antes da interação), reprodução, áudio após clique explícito, pausa/retoma, seek para lá do buffer com novo pedido `206`, Range com `Content-Range` e MIME corretos |
+| Firefox (Playwright, Windows) | aprovado, com os mesmos critérios; viewport de 375 px com abrir/fechar por clique |
+| WebKit (Playwright, Windows) | carregamento inicial, formatos reconhecidos (`canPlayType`), layout e pedidos Range explícitos aprovados; **reprodução remota bloqueada** no ambiente privado |
+
+Sobre o WebKit:
+- No projeto privado, os elementos de média ficam em erro e não carregam.
+- Os mesmos ficheiros reproduzem no mesmo WebKit quando servidos localmente.
+  Isto é evidência contra uma incompatibilidade intrínseca dos formatos ou
+  uma falha geral de reprodução na aplicação, mas não exclui problemas
+  específicos do ambiente remoto.
+- **Hipótese, não confirmada:** os pedidos do backend multimédia do WebKit em
+  Windows não levam a sessão de autenticação da Netlify (ver
+  `tests/e2e/media.spec.js`).
+
+**Não executado:**
+- Navegação interna remota em Firefox e WebKit, por limitação do script de
+  teste: o link do rodapé só aparece depois de scroll. Em local, a navegação
+  funciona nos dois motores, e no Chrome remoto também.
+- Safari real, iOS, Android e toque real. A emulação de viewport (375 px) não
+  equivale a um teste num dispositivo físico, e o WebKit do Playwright não é
+  o Safari.
 
 ## 2. `netlify.toml`
 
@@ -34,8 +133,8 @@ duas linhas que ainda não foram publicadas (§8):
 | `build.command` | `npm run build:netlify` | `npm run build` (o mesmo da Vercel) seguido de `node scripts/generateNetlifyConfig.js` |
 | `build.publish` | `dist` | |
 | `NODE_VERSION` | `24` | igual a `engines.node`; um `.nvmrc`/`.node-version` teria precedência |
-| `NPM_VERSION` | `11.21.0` | igual a `packageManager` (a Netlify não usa o `packageManager` para o npm) |
-| `build.processing.html.pretty_urls` | `true` | sobrepõe-se à definição da interface |
+| `NPM_VERSION` | `11.21.0` | igual a `packageManager` (a Netlify não usa o `packageManager` para o npm); confirmado no log do build remoto |
+| `build.processing.html.pretty_urls` | `true` | segundo a documentação, sobrepõe-se à definição da interface; a precedência isolada está por validar (§8) |
 
 A coerência com o `package.json` é verificada por teste.
 
@@ -75,7 +174,10 @@ servidos com 200.
     `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` e
     `Content-Security-Policy: frame-ancestors 'self'`;
   - `Strict-Transport-Security: max-age=63072000`, a política servida hoje
-    no domínio oficial, sem `includeSubDomains`/`preload`;
+    no domínio oficial, sem `includeSubDomains`/`preload`. Em
+    `*.netlify.app` a Netlify substitui-o pelo seu
+    (`max-age=31536000; includeSubDomains; preload`, um único cabeçalho);
+    no domínio próprio está por validar;
   - `X-Robots-Tag: noindex` (§4).
 - `/site.webmanifest` recebe `Content-Type: application/manifest+json`.
 - Cada ficheiro **gerado pelo build** em `assets/` recebe uma regra própria
@@ -244,7 +346,7 @@ Comum a todas as plataformas:
   `Content-Range` exato, o número de bytes pedido, bytes sobrepostos
   iguais e prefixo MP3. Isto prova a **consistência** dos intervalos, não a
   integridade face ao ficheiro original, porque não há bytes de referência.
-  A comparação com o ficheiro local foi feita na Fase C.3 (§1).
+  A comparação com o ficheiro local foi feita na Fase C.3 (§1.1).
 
 **Plataforma não identificada:**
 - é registado um AVISO;
@@ -261,85 +363,146 @@ Os códigos de saída são os mesmos (0/1/2/3).
 
 ## 6. Limitações conhecidas
 
-- **416 sem `Content-Range`:** a Netlify não o envia nem permite
-  configurá-lo. Aceite provisoriamente.
-- **`/404.html`:** é servido com 200 (documento de erro com `noindex`). Não
-  tem impacto SEO.
+- **416 sem `Content-Range`:** a resposta é da plataforma: sem
+  `Content-Range`, sem `X-Content-Type-Options` e sem `Cache-Control`. A
+  Netlify não permite configurá-la. Aceite provisoriamente.
+- **`/404.html`:** é servido com 200 (documento de erro com `noindex`), ao
+  contrário de `/404`, que devolve 404. Não tem impacto SEO.
 - **Separadores abertos durante um deploy:** os chunks antigos deixam de
   existir (404). Recarregar resolve; o 404 não fica com cache imutável.
 - **`favicon.ico`:** a Netlify serve o seu favicon por omissão quando o
   ficheiro não existe. Os browsers usam o `favicon.png` declarado no HTML.
   Ver a proposta em §9.
-- **Projeto privado no plano Free:** só é acessível com login Netlify. A
-  validação HTTP automática exige o site acessível.
-- **Créditos:** o plano Free tem 300 créditos por mês (limite rígido; o
-  projeto é pausado se se esgotarem). Cada deploy de produção custa 15.
+- **Projeto privado no plano Free:** só é acessível com login Netlify.
+  - A validação HTTP automática exige o site acessível: sem login, o
+    `verify:deploy` devolve `BLOQUEADO`.
+  - A reprodução de média no WebKit/Windows não pode ser validada (§1.5).
+- **Créditos:** o plano Free tem 300 créditos por mês, um limite rígido: o
+  projeto é pausado se se esgotarem.
+  - Segundo a tabela da Netlify, cada deploy de produção custa 15.
+  - Os Deploy Previews observados não contaram como deploys de produção.
+  - As republicações também foram cobradas (§7).
 
-## 7. Rollback na Netlify (procedimento por executar)
+## 7. Rollback na Netlify (procedimento comprovado)
+
+O procedimento foi executado uma vez no projeto experimental (dezembro de
+2026): rollback para um deploy anterior, seguido de reposição.
 
 **Validar um rollback ≠ executar um rollback.**
 
 - *Validar* é só leitura: confirmar qual deploy está publicado e o que cada
   deploy candidato serve, sem mudar nada. Pode ser feito a qualquer momento.
-- *Executar* (**Publish deploy** de um deploy anterior) muda a produção e o
-  estado do auto publishing. Exige autorização explícita prévia, com os IDs
-  de origem e de destino indicados.
+- *Executar* (**Publish deploy** de um deploy anterior) muda a produção.
+  - Exige autorização explícita prévia, com os IDs de origem e de destino.
+  - Pode ter custo em créditos (ver abaixo).
 
 O nome do script de entrada no HTML **não serve** para distinguir deploys:
-dois deploys do mesmo build (como os deploys experimentais atuais, que só
+dois deploys do mesmo build (como os deploys manuais experimentais, que só
 diferem no `_headers`/`_redirects`) têm os mesmos nomes de ficheiros.
 
 **Validação (só leitura), antes e depois de qualquer execução:**
 
+Os passos 1, 2 e 4 e a política de indexação do destino aplicam-se a
+qualquer ambiente. Os passos 3 e 5 distinguem o projeto experimental
+(privado) da futura produção oficial (pública).
+
 1. **Deploy publicado:** confirmar o ID do deploy publicado pelo MCP da
    Netlify, pela API (`published_deploy` do site) ou pela interface
    (Deploys → *Published*). Anotar também o ID do destino.
-2. **Comportamentos que distinguem os deploys sem ambiguidade**, medidos no
-   endereço principal e comparados com o permalink de cada deploy
-   (`<id>--<site>.netlify.app`). Para os deploys experimentais atuais:
-   - redirects `.html`: `/index.html`, `/termos.html`, `/privacidade.html`
-     → `301` para o URL público (com as regras) ou outra resposta (sem elas);
-   - MIME do manifest: `site.webmanifest` com
-     `Content-Type: application/manifest+json` ou outro;
-   - cache num asset inexistente: `/assets/nao-existe-<x>.js` com
-     `max-age=0, must-revalidate` ou com cache imutável.
+2. **Assinaturas comportamentais HTTP:** escolher comportamentos que
+   distingam os deploys sem ambiguidade. Medi-los no endereço principal e
+   compará-los com o permalink de cada deploy (`<id>--<site>.netlify.app`).
+   - Para os deploys manuais experimentais, as assinaturas usadas foram:
+     - redirects `.html` (`/index.html`, `/termos.html`, `/privacidade.html`):
+       `301` para o URL público, com as regras, ou 200, sem elas;
+     - MIME do manifest: `application/manifest+json` ou outro;
+     - cache num asset inexistente (`/assets/nao-existe-<x>.js`):
+       `max-age=0, must-revalidate` ou cache imutável.
+   - Só se dá o rollback por confirmado quando todas as assinaturas coincidem
+     com as do permalink do destino e o ID publicado é o do destino.
+   - Para deploys futuros, escolher antes assinaturas que difiram entre origem
+     e destino. Se nenhuma diferir, a validação é só pelo ID.
+3. **Indexação e acesso:**
+   - Em qualquer ambiente: cada deploy traz a política do seu build (§4). A
+     política do destino tem de ser conhecida e validada no seu permalink
+     antes de ser publicado.
+   - Projeto experimental: confirmar que continua privado (401 de login
+     Netlify sem autenticação) e com `X-Robots-Tag: noindex`.
+   - Produção oficial: confirmar o acesso público, a política de indexação
+     esperada para a produção (§4), o HTTPS e o domínio canónico.
+4. **Auto publishing:** registar o estado antes e depois, **sem o alterar**
+   durante a validação. Com o auto publishing ativo, publicar manualmente um
+   deploy anterior pode bloqueá-lo; repor o estado é uma alteração própria,
+   que exige autorização.
+5. **`verify:deploy`:**
+   - Projeto experimental (privado): o resultado é `BLOQUEADO` (código 3); as
+     verificações do passo 2 fazem-se no browser autenticado.
+   - Produção oficial: correr
+     `npm run verify:deploy -- https://www.riacanalhairdesign.pt --domain` e
+     confirmar o funcionamento normal pelos critérios relevantes (§5).
 
-   Só se dá o rollback por confirmado quando os três coincidem com os do
-   permalink do destino e o ID publicado é o do destino. Para deploys
-   futuros, escolher antes comportamentos equivalentes que difiram entre
-   origem e destino; se nenhum diferir, a validação é só pelo ID.
-3. **Indexação e visibilidade:** confirmar `X-Robots-Tag` no endereço
-   principal e se o projeto continua privado (401 de login Netlify sem
-   autenticação). Cada deploy traz a política do seu build (§4): o destino
-   tem de ter uma política conhecida e aceite antes de ser publicado.
-4. **Auto publishing:** registar o estado (ativo/bloqueado) antes e depois
-   pela interface ou pela API, **sem o alterar** durante a validação. Publicar
-   manualmente um deploy anterior pode bloqueá-lo; repor o estado é uma
-   alteração própria, que exige autorização.
-5. Com o site acessível, `npm run verify:deploy -- <site>`; com o site
-   privado, o resultado é `BLOQUEADO` (código 3) e as verificações do passo 2
-   fazem-se no browser autenticado.
+**Execução (só com autorização):**
+1. Em Deploys, abrir o destino e confirmar o ID.
+2. **Publish deploy** → confirmar no diálogo.
+3. Repetir os passos 1–5 da validação.
+4. Para voltar atrás, publicar de novo o deploy original e repetir os passos
+   1–5.
 
-**Execução (só com autorização):** em Deploys, abrir o destino →
-**Publish deploy**; repetir os passos 1–5; para voltar atrás, publicar de
-novo o deploy original e repetir os passos 1–5.
+**Observado no ensaio (projeto privado, auto publishing bloqueado):**
+
+- **Sem novo build:** a republicação publica o deploy atómico existente; o
+  número de builds não mudou.
+- **API:** o `published_deploy` mudou cerca de 0,3 s depois da confirmação.
+- **Conteúdo:** a primeira medição HTTP no endereço principal, feita menos de
+  25 s depois, já servia as assinaturas do destino. Não foi medida a
+  propagação global, que não deve ser dada como instantânea.
+- **Bloqueio:** o auto publishing continuou bloqueado; o bloqueio passa para
+  o deploy publicado.
+- **Privacidade e noindex:** preservados nas duas operações.
+
+**Custo potencial (discrepância por esclarecer):**
+
+- A documentação da Netlify indica que publicar um deploy anterior não
+  consome créditos.
+- No ensaio, cada uma das duas republicações foi contabilizada como um deploy
+  de produção, com 15 créditos.
+- A causa da discrepância não está confirmada. O resultado de um ensaio
+  num projeto não deve ser tomado como regra geral do plano Free.
+- Até haver esclarecimento:
+  - orçamentar provisoriamente 15 créditos por republicação;
+  - manter uma reserva operacional de pelo menos 45 créditos (um deploy, um
+    rollback e uma reposição);
+  - não repetir o rollback experimental.
 
 Na Vercel, o rollback continua descrito no [RELEASE.md §4](RELEASE.md#4-rollback).
 
 ## 8. Validações pendentes (antes de qualquer migração definitiva)
 
-| O quê | Como |
-| --- | --- |
-| Build remoto na Netlify com `netlify.toml` | log: Node 24, npm 11.21.0 (`NPM_VERSION`), comando de instalação usado, linha `[netlify-config]` |
-| `pretty_urls` via `netlify.toml` | mesmo comportamento com a definição da interface desligada |
-| `/404 /404.html 404!` | `/404` → 404 com o `404.html`, sem ciclos |
-| HSTS do `_headers` | domínio próprio: `max-age=63072000`; `*.netlify.app`: a Netlify já envia o seu próprio (`max-age=31536000; includeSubDomains; preload`), confirmar qual prevalece ou se ficam os dois |
-| Indexação por endereço | tabela de §4 (subdomínio, permalinks, deploys não publicados, rollback) e decisão sobre medidas complementares |
-| Integração GitHub e Deploy Previews | `noindex` e `verify:deploy` num Deploy Preview |
-| Rollback | §7 |
-| Domínio, DNS e certificado | clientes só-RSA (o certificado `*.netlify.app` é só ECDSA) |
-| Firefox, Safari/WebKit e telemóveis reais | UX, media e Range |
-| Vercel: redirects acrescentados | `/index.html`, `/privacidade.html` e `.html` com query num Preview da Vercel (hoje são aviso) |
+**Tipo:**
+- *requisito*: tem de estar validado antes da publicação definitiva;
+- *decisão técnica*: escolha a tomar, sem alteração obrigatória;
+- *acompanhamento*: a rever, sem bloquear;
+- *opcional*: melhoria ou teste não obrigatório.
+
+**Quando:** na próxima fase de validação (C.6, no projeto experimental), ou
+dependente da migração (domínio próprio, acesso público), de dispositivos
+indisponíveis ou do suporte.
+
+| O quê | Como | Tipo | Quando |
+| --- | --- | --- | --- |
+| Navegação interna remota em Firefox e WebKit | script com scroll até ao rodapé antes do clique, em sessão autenticada | requisito | C.6 (prioritário) |
+| Vercel: redirects acrescentados | `/index.html`, `/privacidade.html` e `.html` com query num Preview da Vercel (hoje são aviso) | requisito | C.6 (prioritário) |
+| Precedência isolada de `pretty_urls` | mesmo comportamento com a definição da interface desligada | opcional (exige alterar a configuração e um novo build) | C.6 |
+| Uniformização do npm | mesma versão na CI e na Netlify (§1.2) | decisão técnica | C.6 |
+| Avisos `allowScripts` do npm | rever os avisos do log do build (§1.2) | acompanhamento | C.6 |
+| `favicon.ico` | proposta de §9, ainda não implementada | opcional (com autorização) | C.6 |
+| HSTS do `_headers` no domínio próprio | confirmar `max-age=63072000` (em `*.netlify.app` prevalece o da Netlify, um único cabeçalho) | requisito | migração |
+| Indexação por hostname | tabela de §4: domínio oficial, subdomínio `netlify.app`, permalinks e deploys não publicados; decisão sobre medidas complementares | requisito | migração |
+| Política de indexação dos deploys candidatos | antes de publicar um deploy ou de fazer um rollback, a política desse deploy é conhecida e validada no seu permalink (§4, §7). Não exige executar um rollback só para testar outra política; qualquer publicação ou rollback continua a exigir autorização explícita | requisito | migração |
+| Domínio, DNS e certificados | configuração e HTTPS; clientes só-RSA (o certificado `*.netlify.app` é só ECDSA) | requisito | migração |
+| Reprodução WebKit sem a proteção privada | reprodução, seek e Range no WebKit com o site acessível | requisito | migração (acesso público) ou Mac com sessão |
+| Safari real, iOS, Android e toque | UX, média, Range e gestos em Safari macOS, iPhone e Android reais ([RELEASE.md §2 e §3.1](RELEASE.md#2-checklist-do-preview-deploy)) | requisito | dispositivos indisponíveis |
+| Discrepância de custo do rollback | esclarecimento pela Netlify (§7) | acompanhamento | suporte, por autorizar |
 
 ## 9. Proposta (não implementada): `favicon.ico`
 
