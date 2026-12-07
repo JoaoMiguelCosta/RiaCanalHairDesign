@@ -65,7 +65,10 @@ checklist: 308 e `/Termos` → 404. Verifica também:
 
 Estes casos dão **aviso** na Vercel, não falha:
 - os redirects acrescentados (`/index.html`, `/privacidade.html`, `.html`
-  com query), até serem confirmados num Preview;
+  com query). Foram confirmados num Preview protegido em dezembro de 2026
+  (308, mesmo hostname, query preservada; ver
+  [NETLIFY.md §5](NETLIFY.md#5-verifydeploy-na-netlify)), mas o nível em
+  `scripts/deployRules.js` continua a ser aviso;
 - `/404` servido com 200;
 - cache imutável num asset inexistente (ver 3.1).
 
