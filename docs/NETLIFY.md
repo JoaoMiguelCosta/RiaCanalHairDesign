@@ -23,9 +23,14 @@ publicadas pela CLI (`--no-build`) e sem integração GitHub:
 - `site.webmanifest` com `Content-Type: application/manifest+json`;
 - cabeçalhos de segurança e `X-Robots-Tag: noindex` em todas as respostas.
 
-A configuração gerada pelo repositório é igual à observada, **exceto** em
-duas linhas que ainda não foram publicadas (§8):
-`Strict-Transport-Security` no `_headers` e a regra `/404` no `_redirects`.
+A configuração gerada pelo repositório é igual à observada, mais duas linhas
+confirmadas depois num build remoto da Netlify (deploy privado, por
+publicar):
+
+- a regra `/404` do `_redirects`: `/404` devolve HTTP 404 com o `404.html`;
+- o `Strict-Transport-Security` do `_headers`: em `*.netlify.app` não é o
+  efetivo, a Netlify serve só o seu (§3). No domínio próprio continua por
+  validar (§8).
 
 ## 2. `netlify.toml`
 
@@ -75,7 +80,10 @@ servidos com 200.
     `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` e
     `Content-Security-Policy: frame-ancestors 'self'`;
   - `Strict-Transport-Security: max-age=63072000`, a política servida hoje
-    no domínio oficial, sem `includeSubDomains`/`preload`;
+    no domínio oficial, sem `includeSubDomains`/`preload`. Em
+    `*.netlify.app` a Netlify substitui-o pelo seu
+    (`max-age=31536000; includeSubDomains; preload`, um único cabeçalho);
+    no domínio próprio está por validar;
   - `X-Robots-Tag: noindex` (§4).
 - `/site.webmanifest` recebe `Content-Type: application/manifest+json`.
 - Cada ficheiro **gerado pelo build** em `assets/` recebe uma regra própria
@@ -332,8 +340,7 @@ Na Vercel, o rollback continua descrito no [RELEASE.md §4](RELEASE.md#4-rollbac
 | --- | --- |
 | Build remoto na Netlify com `netlify.toml` | log: Node 24, npm 11.21.0 (`NPM_VERSION`), comando de instalação usado, linha `[netlify-config]` |
 | `pretty_urls` via `netlify.toml` | mesmo comportamento com a definição da interface desligada |
-| `/404 /404.html 404!` | `/404` → 404 com o `404.html`, sem ciclos |
-| HSTS do `_headers` | domínio próprio: `max-age=63072000`; `*.netlify.app`: a Netlify já envia o seu próprio (`max-age=31536000; includeSubDomains; preload`), confirmar qual prevalece ou se ficam os dois |
+| HSTS do `_headers` no domínio próprio | confirmar `max-age=63072000` (em `*.netlify.app` prevalece o da Netlify, um único cabeçalho) |
 | Indexação por endereço | tabela de §4 (subdomínio, permalinks, deploys não publicados, rollback) e decisão sobre medidas complementares |
 | Integração GitHub e Deploy Previews | `noindex` e `verify:deploy` num Deploy Preview |
 | Rollback | §7 |
