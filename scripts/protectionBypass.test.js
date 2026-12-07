@@ -90,6 +90,8 @@ describe("parseAllowedOrigins", () => {
     ["produção apex", "https://riacanalhairdesign.pt"],
     ["alias de produção do projeto", "https://ria-canal-hair-design.vercel.app"],
     ["alias da branch main", "https://ria-canal-hair-design-git-main-escopo.vercel.app"],
+    ["domínio Netlify (o segredo da Vercel nunca vai para a Netlify)", "https://site-experimental-ficticio.netlify.app"],
+    ["Deploy Preview Netlify", "https://deploy-preview-1--site-experimental-ficticio.netlify.app"],
   ])("rejeita %s", (_label, entry) => {
     expect(() => parseAllowedOrigins(`${PREVIEW},${entry}`)).toThrow(BypassConfigError);
   });
@@ -279,6 +281,24 @@ describe("classifyResponse — Deployment Protection vs. aplicação", () => {
     ["3xx sem location", response(302)],
   ])("%s → app", (_label, res) => {
     expect(classifyResponse(res, at("/termos/"), PREVIEW)).toBe("app");
+  });
+
+  test("401 da Netlify (Server: Netlify + X-Nf-Request-Id) → netlify-protection", () => {
+    const res = response(401, { server: "Netlify", "x-nf-request-id": "01TESTE", "content-type": "text/html" });
+    expect(classifyResponse(res, "https://site-ficticio.netlify.app/", "https://site-ficticio.netlify.app")).toBe("netlify-protection");
+  });
+
+  test.each([
+    ["401 só com Server: Netlify", response(401, { server: "Netlify" })],
+    ["401 só com X-Nf-Request-Id", response(401, { "x-nf-request-id": "01TESTE" })],
+    ["403 da Netlify", response(403, { server: "Netlify", "x-nf-request-id": "01TESTE" })],
+  ])("%s → ambiguous (sem indicador completo)", (_label, res) => {
+    expect(classifyResponse(res, at(), PREVIEW)).toBe("ambiguous");
+  });
+
+  test("200 da Netlify → app", () => {
+    const res = response(200, { server: "Netlify", "x-nf-request-id": "01TESTE" });
+    expect(classifyResponse(res, at(), PREVIEW)).toBe("app");
   });
 
   test("respostas de outras origens são sempre app", () => {

@@ -1,0 +1,25 @@
+# netlify.toml — configuração de build da Netlify (site estático).
+# Ver docs/NETLIFY.md. O vercel.json mantém-se (recuperação na Vercel).
+#
+# Só build e processamento: sem funções, sem Edge Functions e sem fallback
+# SPA (nenhuma regra "/* /index.html 200"; um URL desconhecido recebe o
+# 404.html com HTTP 404). Cabeçalhos e redirects NÃO estão aqui: são gerados
+# no diretório publicado (dist/_headers e dist/_redirects) por
+# scripts/generateNetlifyConfig.js (lógica em scripts/netlifyConfig.js), a
+# partir do output real do build; o build falha se não os conseguir gerar.
+
+[build]
+  command = "npm run build:netlify"
+  publish = "dist"
+
+[build.environment]
+  # Igual a package.json (engines.node 24.x, packageManager npm@11.21.0).
+  # Um .nvmrc ou .node-version teria precedência sobre NODE_VERSION.
+  NODE_VERSION = "24"
+  NPM_VERSION = "11.21.0"
+  # Indexação: NÃO definir ALLOW_SEARCH_INDEXING aqui. Ver docs/NETLIFY.md.
+
+# /termos serve termos.html; /termos/ → 301 /termos. Sobrepõe-se à definição
+# equivalente da interface (Post processing → Pretty URLs).
+[build.processing.html]
+  pretty_urls = true

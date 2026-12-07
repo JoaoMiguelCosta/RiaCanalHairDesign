@@ -134,6 +134,11 @@ tests/
   pretendida e o HTML gerado, não a resposta da Vercel: HTTP 404 real,
   redirects, cabeçalhos de cache, domínio apex → www, indexação e
   pré-visualizações sociais exigem um Preview Deploy / produção.
+  A emulação reproduz as regras da Vercel, não as da Netlify, que usa 301,
+  redireciona as maiúsculas e devolve 404 em `/404`. A configuração da
+  Netlify é testada em `scripts/netlifyConfig.test.js` e
+  `scripts/generateNetlifyConfig.test.js`, e no deploy com `verify:deploy`
+  (contratos em `scripts/deployRules.js`; ver [docs/NETLIFY.md](../docs/NETLIFY.md)).
 - O sistema de ficheiros do Windows não distingue maiúsculas; a emulação
   compara os nomes de forma exata para reproduzir o comportamento em Linux.
 - O `axe` deteta parte das falhas WCAG; não substitui testes manuais com

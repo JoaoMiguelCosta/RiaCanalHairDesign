@@ -26,7 +26,9 @@ Site institucional do salão **Ria Canal Hair Design**.
 - React 19, React Router 7, Vite 7, JavaScript/JSX, CSS Modules
 - Vitest + React Testing Library (jsdom), Playwright + axe-core
 - ESLint 9
-- SPA estática servida pela Vercel (sem backend, sem SSR)
+- SPA estática servida pela Vercel (sem backend, sem SSR); configuração
+  para a Netlify em preparação, ainda não usada em produção
+  ([docs/NETLIFY.md](docs/NETLIFY.md))
 
 ## ⚙️ Requisitos
 
@@ -44,6 +46,7 @@ projeto. Node 20 chegou ao fim de vida em abril de 2026.
 npm ci                      # instala exatamente o package-lock.json
 npm run dev                 # servidor de desenvolvimento (Vite)
 npm run build               # build de produção em dist/
+npm run build:netlify       # build + dist/_headers e dist/_redirects da Netlify (docs/NETLIFY.md)
 npm run preview             # serve o dist/ com as regras estáticas da Vercel emuladas
 npm run lint                # ESLint
 ```
@@ -122,7 +125,10 @@ src/
   widgets/    secções da Home (ui/ apresentação, hook/ lógica, parts/ subcomponentes)
   shared/     componentes, hooks e utilitários reutilizáveis
   content/    textos/JSON e media ("CMS lite")
-scripts/      plugin de build: HTML inicial por rota (routeDocuments.js)
+scripts/      plugin de build: HTML inicial por rota (routeDocuments.js);
+              configuração gerada da Netlify (generateNetlifyConfig.js +
+              netlifyConfig.js); verificação HTTP de deploys
+              (verifyDeploy.js, contratos por plataforma em deployRules.js)
 tests/        setup do Vitest e E2E do Playwright
 public/       ficheiros estáticos (robots.txt, sitemap.xml, ícones, áudio)
 ```
@@ -154,6 +160,10 @@ Aliases de import (`vite.config.js`): `@app`, `@pages`, `@widgets`,
   (Domains), não no `vercel.json`; deve ser permanente (308).
 - `npm run preview` emula localmente as regras de URLs (não os cabeçalhos);
   a confirmação dos códigos HTTP e cabeçalhos reais exige um Preview Deploy.
+- **Netlify (em preparação):** `netlify.toml` com Pretty URLs; os redirects
+  `.html` → URL limpo passam a 301, as maiúsculas redirecionam (301) para
+  minúsculas e os cabeçalhos são gerados no build. Ver
+  [docs/NETLIFY.md](docs/NETLIFY.md).
 
 ## 🚢 Publicação
 

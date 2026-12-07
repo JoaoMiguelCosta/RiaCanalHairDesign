@@ -154,6 +154,12 @@ export function createGet({
  *  - "protection": bloqueio confirmado da Vercel Authentication — 3xx para
  *    https://vercel.com/sso-api (resposta observada no Preview do projeto;
  *    a doc. oficial descreve um redirect para o login da Vercel);
+ *  - "netlify-protection": bloqueio confirmado da autenticação da Netlify
+ *    (visibilidade privada / login Netlify) — 401 com `Server: Netlify` e
+ *    `X-Nf-Request-Id` (resposta "Login Redirect" observada no projeto
+ *    experimental). O site é estático, sem funções: a aplicação nunca
+ *    devolve 401. Não existe bypass para isto: o segredo da Vercel nunca é
+ *    enviado a domínios Netlify (originRejection);
  *  - "ambiguous": pode ser proteção, mas sem indicador específico — 401/403
  *    ou 3xx para outro caminho de vercel.com;
  *  - "app": resposta da aplicação (avaliada pelas verificações normais).
@@ -173,8 +179,14 @@ export function classifyResponse(res, requestUrl, base) {
     if (target.hostname !== "vercel.com") return "app";
     return target.protocol === "https:" && target.pathname === "/sso-api" ? "protection" : "ambiguous";
   }
+  if (res.status === 401 && isNetlify(res)) return "netlify-protection";
   if (res.status === 401 || res.status === 403) return "ambiguous";
   return "app";
+}
+
+/** Resposta servida pela Netlify (cabeçalhos que a própria Netlify acrescenta). */
+export function isNetlify(res) {
+  return /^netlify$/i.test(res.headers.get("server") ?? "") && res.headers.has("x-nf-request-id");
 }
 
 /** Destino de um redirect sem query string (pode conter nonces/URLs). */
