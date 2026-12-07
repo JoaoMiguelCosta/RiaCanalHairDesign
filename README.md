@@ -108,7 +108,7 @@ requests, em push para `main` e manualmente:
 
 | Job | Runner | Passos |
 | --- | --- | --- |
-| `quality` | Ubuntu | `npm ci`, lint, build, `test:run`, `npm audit --omit=dev --audit-level=high` |
+| `quality` | Ubuntu | `npm ci`, lint, build, `test:run`, `build:netlify` (com `ALLOW_SEARCH_INDEXING=false`; falha sem `dist/_headers`/`dist/_redirects` ou sem `noindex`), `npm audit --omit=dev --audit-level=high` |
 | `e2e` | Ubuntu (matriz) | Playwright `chromium`, `firefox`, `webkit` |
 | `visual` | Windows | Playwright `chromium-visual` |
 

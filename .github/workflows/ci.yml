@@ -4,7 +4,8 @@
 # e não usa secrets. O deploy continua a cargo da integração Git da Vercel.
 #
 # Jobs:
-#   quality  — npm ci, lint, build, testes unitários/integração (Vitest)
+#   quality  — npm ci, lint, build, testes unitários/integração (Vitest),
+#              build Netlify (build:netlify, sempre com noindex) e auditoria
 #   e2e      — Playwright em Linux: chromium, firefox e webkit (matriz)
 #   visual   — regressão visual (Chromium) em Windows, onde foram aprovadas
 #              as baselines (-chromium-win32). Ver README → Testes visuais.
@@ -52,6 +53,31 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm run test:run
+
+      # Sequência completa da Netlify: build + geração de dist/_headers e
+      # dist/_redirects (scripts/generateNetlifyConfig.js). O gerador já valida
+      # a estrutura e termina com código 1 em caso de erro. A CI nunca gera
+      # uma configuração indexável.
+      - name: Build Netlify
+        run: npm run build:netlify
+        env:
+          ALLOW_SEARCH_INDEXING: "false"
+
+      # Pós-condições mínimas; a validação completa é a do gerador.
+      - name: Pós-condições do build Netlify
+        run: |
+          for f in dist/_headers dist/_redirects; do
+            if [ ! -s "$f" ]; then
+              echo "::error file=$f::$f ausente ou vazio"
+              exit 1
+            fi
+          done
+          # Só a diretiva (linha indentada), não o comentário do cabeçalho
+          if ! grep -Eq '^[[:space:]]+X-Robots-Tag:[[:space:]]*noindex[[:space:]]*$' dist/_headers; then
+            echo "::error file=dist/_headers::dist/_headers sem X-Robots-Tag: noindex"
+            exit 1
+          fi
+          echo "dist/_headers e dist/_redirects presentes; noindex ativo"
 
       - name: Auditoria das dependências de produção
         run: npm audit --omit=dev --audit-level=high
