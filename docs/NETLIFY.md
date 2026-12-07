@@ -110,8 +110,10 @@ confirmadas depois no build remoto (§1.3): a regra `/404` e o
 
 Sobre o WebKit:
 - No projeto privado, os elementos de média ficam em erro e não carregam.
-- Os mesmos ficheiros reproduzem no mesmo WebKit quando servidos localmente,
-  o que exclui um problema de formato ou da aplicação.
+- Os mesmos ficheiros reproduzem no mesmo WebKit quando servidos localmente.
+  Isto é evidência contra uma incompatibilidade intrínseca dos formatos ou
+  uma falha geral de reprodução na aplicação, mas não exclui problemas
+  específicos do ambiente remoto.
 - **Hipótese, não confirmada:** os pedidos do backend multimédia do WebKit em
   Windows não levam a sessão de autenticação da Netlify (ver
   `tests/e2e/media.spec.js`).
@@ -392,13 +394,17 @@ O procedimento foi executado uma vez no projeto experimental (dezembro de
   deploy candidato serve, sem mudar nada. Pode ser feito a qualquer momento.
 - *Executar* (**Publish deploy** de um deploy anterior) muda a produção.
   - Exige autorização explícita prévia, com os IDs de origem e de destino.
-  - Tem custo em créditos (ver abaixo).
+  - Pode ter custo em créditos (ver abaixo).
 
 O nome do script de entrada no HTML **não serve** para distinguir deploys:
 dois deploys do mesmo build (como os deploys manuais experimentais, que só
 diferem no `_headers`/`_redirects`) têm os mesmos nomes de ficheiros.
 
 **Validação (só leitura), antes e depois de qualquer execução:**
+
+Os passos 1, 2 e 4 e a política de indexação do destino aplicam-se a
+qualquer ambiente. Os passos 3 e 5 distinguem o projeto experimental
+(privado) da futura produção oficial (pública).
 
 1. **Deploy publicado:** confirmar o ID do deploy publicado pelo MCP da
    Netlify, pela API (`published_deploy` do site) ou pela interface
@@ -416,19 +422,24 @@ diferem no `_headers`/`_redirects`) têm os mesmos nomes de ficheiros.
      com as do permalink do destino e o ID publicado é o do destino.
    - Para deploys futuros, escolher antes assinaturas que difiram entre origem
      e destino. Se nenhuma diferir, a validação é só pelo ID.
-3. **Indexação e visibilidade:** confirmar o `X-Robots-Tag` no endereço
-   principal e que o projeto continua privado (401 de login Netlify sem
-   autenticação).
-   - Cada deploy traz a política do seu build (§4): o destino tem de ter uma
-     política conhecida e aceite antes de ser publicado.
+3. **Indexação e acesso:**
+   - Em qualquer ambiente: cada deploy traz a política do seu build (§4). A
+     política do destino tem de ser conhecida e validada no seu permalink
+     antes de ser publicado.
+   - Projeto experimental: confirmar que continua privado (401 de login
+     Netlify sem autenticação) e com `X-Robots-Tag: noindex`.
+   - Produção oficial: confirmar o acesso público, a política de indexação
+     esperada para a produção (§4), o HTTPS e o domínio canónico.
 4. **Auto publishing:** registar o estado antes e depois, **sem o alterar**
    durante a validação. Com o auto publishing ativo, publicar manualmente um
    deploy anterior pode bloqueá-lo; repor o estado é uma alteração própria,
    que exige autorização.
-5. **`verify:deploy`:** com o site acessível, correr
-   `npm run verify:deploy -- <site>`. Com o site privado, o resultado é
-   `BLOQUEADO` (código 3) e as verificações do passo 2 fazem-se no browser
-   autenticado.
+5. **`verify:deploy`:**
+   - Projeto experimental (privado): o resultado é `BLOQUEADO` (código 3); as
+     verificações do passo 2 fazem-se no browser autenticado.
+   - Produção oficial: correr
+     `npm run verify:deploy -- https://www.riacanalhairdesign.pt --domain` e
+     confirmar o funcionamento normal pelos critérios relevantes (§5).
 
 **Execução (só com autorização):**
 1. Em Deploys, abrir o destino e confirmar o ID.
@@ -449,7 +460,7 @@ diferem no `_headers`/`_redirects`) têm os mesmos nomes de ficheiros.
   o deploy publicado.
 - **Privacidade e noindex:** preservados nas duas operações.
 
-**Custo (discrepância por esclarecer):**
+**Custo potencial (discrepância por esclarecer):**
 
 - A documentação da Netlify indica que publicar um deploy anterior não
   consome créditos.
@@ -467,24 +478,31 @@ Na Vercel, o rollback continua descrito no [RELEASE.md §4](RELEASE.md#4-rollbac
 
 ## 8. Validações pendentes (antes de qualquer migração definitiva)
 
-**Quando** indica se a validação pode ser feita na próxima fase de validação
-(C.6, no projeto experimental) ou se depende da migração (domínio próprio,
-acesso público) ou de dispositivos indisponíveis.
+**Tipo:**
+- *requisito*: tem de estar validado antes da publicação definitiva;
+- *decisão técnica*: escolha a tomar, sem alteração obrigatória;
+- *acompanhamento*: a rever, sem bloquear;
+- *opcional*: melhoria ou teste não obrigatório.
 
-| O quê | Como | Quando |
-| --- | --- | --- |
-| Precedência isolada de `pretty_urls` | mesmo comportamento com a definição da interface desligada | C.6 |
-| Navegação interna remota em Firefox e WebKit | script com scroll até ao rodapé antes do clique, em sessão autenticada | C.6 |
-| Vercel: redirects acrescentados | `/index.html`, `/privacidade.html` e `.html` com query num Preview da Vercel (hoje são aviso) | C.6 |
-| Uniformização do npm | mesma versão na CI e na Netlify (§1.2); rever os avisos `allowScripts` | C.6 (decisão) |
-| `favicon.ico` | proposta de §9, ainda não implementada | C.6 (com autorização) |
-| Discrepância de custo do rollback | esclarecimento pela Netlify (§7) | contacto com o suporte, por autorizar |
-| HSTS do `_headers` no domínio próprio | confirmar `max-age=63072000` (em `*.netlify.app` prevalece o da Netlify, um único cabeçalho) | migração |
-| Indexação por hostname | tabela de §4: domínio oficial, subdomínio `netlify.app`, permalinks e deploys não publicados; decisão sobre medidas complementares | migração |
-| Política de indexação após publicação e recuperação | publicação do primeiro build indexável e rollback para um deploy com outra política (§4, §7) | migração |
-| Domínio, DNS e certificados | configuração e HTTPS; clientes só-RSA (o certificado `*.netlify.app` é só ECDSA) | migração |
-| Reprodução WebKit sem a proteção privada | reprodução, seek e Range no WebKit com o site acessível | migração (acesso público) ou Mac com sessão |
-| Safari real, iOS, Android e toque | UX, média, Range e gestos em Safari macOS, iPhone e Android reais ([RELEASE.md §2 e §3.1](RELEASE.md#2-checklist-do-preview-deploy)) | dispositivos indisponíveis |
+**Quando:** na próxima fase de validação (C.6, no projeto experimental), ou
+dependente da migração (domínio próprio, acesso público), de dispositivos
+indisponíveis ou do suporte.
+
+| O quê | Como | Tipo | Quando |
+| --- | --- | --- | --- |
+| Navegação interna remota em Firefox e WebKit | script com scroll até ao rodapé antes do clique, em sessão autenticada | requisito | C.6 (prioritário) |
+| Vercel: redirects acrescentados | `/index.html`, `/privacidade.html` e `.html` com query num Preview da Vercel (hoje são aviso) | requisito | C.6 (prioritário) |
+| Precedência isolada de `pretty_urls` | mesmo comportamento com a definição da interface desligada | opcional (exige alterar a configuração e um novo build) | C.6 |
+| Uniformização do npm | mesma versão na CI e na Netlify (§1.2) | decisão técnica | C.6 |
+| Avisos `allowScripts` do npm | rever os avisos do log do build (§1.2) | acompanhamento | C.6 |
+| `favicon.ico` | proposta de §9, ainda não implementada | opcional (com autorização) | C.6 |
+| HSTS do `_headers` no domínio próprio | confirmar `max-age=63072000` (em `*.netlify.app` prevalece o da Netlify, um único cabeçalho) | requisito | migração |
+| Indexação por hostname | tabela de §4: domínio oficial, subdomínio `netlify.app`, permalinks e deploys não publicados; decisão sobre medidas complementares | requisito | migração |
+| Política de indexação dos deploys candidatos | antes de publicar um deploy ou de fazer um rollback, a política desse deploy é conhecida e validada no seu permalink (§4, §7). Não exige executar um rollback só para testar outra política; qualquer publicação ou rollback continua a exigir autorização explícita | requisito | migração |
+| Domínio, DNS e certificados | configuração e HTTPS; clientes só-RSA (o certificado `*.netlify.app` é só ECDSA) | requisito | migração |
+| Reprodução WebKit sem a proteção privada | reprodução, seek e Range no WebKit com o site acessível | requisito | migração (acesso público) ou Mac com sessão |
+| Safari real, iOS, Android e toque | UX, média, Range e gestos em Safari macOS, iPhone e Android reais ([RELEASE.md §2 e §3.1](RELEASE.md#2-checklist-do-preview-deploy)) | requisito | dispositivos indisponíveis |
+| Discrepância de custo do rollback | esclarecimento pela Netlify (§7) | acompanhamento | suporte, por autorizar |
 
 ## 9. Proposta (não implementada): `favicon.ico`
 
