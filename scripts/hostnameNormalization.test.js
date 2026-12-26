@@ -76,7 +76,7 @@ describe("resolveHostnameNormalization: ativação", () => {
   });
 
   test("nomes válidos diferentes do projeto atual (nada fixo no código)", () => {
-    for (const site of ["a", "rcd2", "ria-canal-hair-design", "x".repeat(63)]) {
+    for (const site of ["a", "rcd2", "ria-canal-hair-design", "riacanalhairdesign-experimental", "x".repeat(37)]) {
       const env = { ...PROD, SITE_NAME: site, DEPLOY_URL: `https://${ID}--${site}.netlify.app` };
       expect(resolveHostnameNormalization(env).rules.map((r) => r.from)).toEqual([
         `https://${site}.netlify.app/*`,
@@ -113,6 +113,27 @@ describe("resolveHostnameNormalization: metadados (normalização ativa)", () =>
     ["SITE_NAME demasiado longo", { SITE_NAME: "x".repeat(64) }, /SITE_NAME/],
   ])("%s → erro", (_label, change, error) => {
     expect(() => resolveHostnameNormalization({ ...PROD, ...change })).toThrow(error);
+  });
+
+  // Primeiro label do permalink = DEPLOY_ID (24) + "--" (2) + SITE_NAME: no
+  // máximo 63 caracteres (RFC 1035), logo SITE_NAME até 37 neste formato.
+  test.each([
+    ["38 caracteres", "x".repeat(38)],
+    ["63 caracteres", "x".repeat(63)],
+  ])("SITE_NAME com %s e DEPLOY_URL coerente → erro (label DNS do permalink > 63)", (_label, site) => {
+    expect(`${ID}--${site}`.length).toBeGreaterThan(63);
+    const env = { ...PROD, SITE_NAME: site, DEPLOY_URL: `https://${ID}--${site}.netlify.app` };
+    expect(() => resolveHostnameNormalization(env)).toThrow(/SITE_NAME demasiado longo para o label DNS do permalink/);
+  });
+
+  test("SITE_NAME com 37 caracteres: aceite, label do permalink com exatamente 63", () => {
+    const site = "x".repeat(37);
+    expect(`${ID}--${site}`.length).toBe(63);
+    const env = { ...PROD, SITE_NAME: site, DEPLOY_URL: `https://${ID}--${site}.netlify.app` };
+    expect(resolveHostnameNormalization(env).rules.map((r) => r.from)).toEqual([
+      `https://${site}.netlify.app/*`,
+      `https://${ID}--${site}.netlify.app/*`,
+    ]);
   });
 
   test.each([
@@ -239,6 +260,15 @@ describe("generate com normalização (diretório temporário)", () => {
   test("normalização ativa com metadados incoerentes: erro e configuração anterior removida", () => {
     generate({ outDir, publicDir, env: PROD });
     expect(() => generate({ outDir, publicDir, env: { ...PROD, DEPLOY_ID: "f".repeat(24) } })).toThrow(/DEPLOY_URL/);
+    expect(generated()).toEqual([]);
+  });
+
+  test("label DNS do permalink demasiado longo: erro e configuração anterior removida", () => {
+    generate({ outDir, publicDir, env: PROD });
+    expect(generated()).toEqual(["_headers", "_redirects"]);
+    const site = "x".repeat(38);
+    const env = { ...PROD, SITE_NAME: site, DEPLOY_URL: `https://${ID}--${site}.netlify.app` };
+    expect(() => generate({ outDir, publicDir, env })).toThrow(/label DNS do permalink/);
     expect(generated()).toEqual([]);
   });
 

@@ -357,8 +357,14 @@ redirect do apex para `www` é da Netlify e é validado na migração.
 **Metadados da Netlify:** usa as variáveis de build `SITE_NAME`, `DEPLOY_ID`
 e `DEPLOY_URL`. Com a normalização ativa, valida-as antes de escrever:
 
-- `SITE_NAME`: minúsculas, dígitos e `-`, até 63 caracteres, sem `--`;
+- `SITE_NAME`: minúsculas, dígitos e `-`, sem `--`, a começar e acabar
+  por letra ou dígito;
 - `DEPLOY_ID`: 24 dígitos hexadecimais;
+- primeiro label DNS do permalink (`<DEPLOY_ID>--<SITE_NAME>`) com 63
+  caracteres no máximo (RFC 1035). Com o `DEPLOY_ID` de 24 caracteres e o
+  separador `--`, isto limita o `SITE_NAME` a 37 caracteres **neste formato
+  de permalink**. É um limite derivado do formato usado pela implementação,
+  não um limite documentado da Netlify para nomes de projeto;
 - `DEPLOY_URL` igual a `https://<DEPLOY_ID>--<SITE_NAME>.netlify.app`, com
   barra final tolerada.
 
@@ -379,11 +385,23 @@ o número real de regras.
 deploy. Um deploy construído sem normalização volta a deixar o
 `<site>.netlify.app` sem redirect enquanto estiver publicado.
 
-**Deploys não publicados e previews:** sem normalização, por isso continuam
-validáveis nos seus endereços. A proteção deles é outra: a privacidade do
-projeto e, com a produção pública, o firewall de Versions (Allow
-192.0.2.1/32 e "Block the visitor"), validado na Fase D.1.1 nos clientes
-testados.
+**Contexto de build e estado de publicação:** a normalização depende do
+contexto e dos metadados **do build**, não de o deploy estar publicado (o
+build não deteta nem pode detetar a publicação futura):
+
+- Deploy Previews e branch deploys: nunca têm normalização e têm `noindex`.
+- Deploys de contexto `production`: podem ter a normalização ativa mesmo
+  enquanto não publicados (candidatos feitos com o auto publishing
+  bloqueado, deploys anteriores).
+- Candidato sem normalização: pode ser validado diretamente no seu
+  permalink, quando a proteção de acesso o permite.
+- Candidato com normalização: o seu permalink poderá redirecionar para o
+  domínio oficial, quando a plataforma deixar o pedido chegar aos redirects.
+
+A proteção dos deploys não publicados e dos previews é complementar e
+independente da normalização: a privacidade do projeto e, com a produção
+pública, o firewall de Versions (Allow 192.0.2.1/32 e "Block the visitor"),
+validado na Fase D.1.1 nos clientes testados.
 
 **Ensaio D.2.1 (Deploy Preview, privado; PR #11 fechado sem merge):**
 - Uma regra com o host de `DEPLOY_URL` foi aceite ("5 redirect rules
@@ -399,8 +417,8 @@ testados.
   - o redirect do subdomínio `netlify.app` não foi testado.
 
 **Validar um candidato que já redireciona para o domínio oficial.** Com a
-normalização ativa, o permalink do candidato redireciona e não serve o
-conteúdo. Por isso:
+normalização ativa, o permalink do candidato poderá redirecionar em vez de
+servir o conteúdo. Por isso:
 
 1. Validar primeiro um build equivalente **sem** normalização, do mesmo
    commit, no seu permalink.
@@ -421,7 +439,32 @@ comportamento de cada hostname (§8.2). A proteção definitiva por hostname
 
 ### 4.2 Ativação na migração (NÃO ativar nesta fase)
 
-Só no momento da migração definitiva, com autorização:
+**Estratégia recomendada: ativação faseada.** É planeamento e **não**
+autoriza a execução. A sequência operacional concreta, incluindo o que
+depende da alteração DNS, é definida na Fase D.3. Nem todos os requisitos
+de HTTPS podem ser cumpridos antes da alteração DNS: a emissão do
+certificado do domínio oficial na Netlify exige o DNS apontado para ela e
+não há pré-emissão documentada (Fase D.2).
+
+1. Validar um candidato equivalente **sem** normalização e com `noindex`.
+2. Preparar um build com `NORMALIZE_HOSTNAMES=true` e
+   `ALLOW_SEARCH_INDEXING` desativada (normalização com `noindex`).
+3. Comparar os artefactos relevantes dos dois builds, como em §4.1.
+4. Depois de uma publicação autorizada, confirmar de facto o HTTPS, o
+   código dos redirects, o `Location`, os caminhos, a query e a ausência de
+   ciclos.
+5. Só depois de confirmadas as proteções pretendidas, preparar e publicar
+   um build com `NORMALIZE_HOSTNAMES=true` e `ALLOW_SEARCH_INDEXING=true`.
+6. Repetir as validações de indexação e funcionamento no domínio oficial e
+   nos endereços alternativos (tabela abaixo).
+
+A ativação faseada pode exigir uma **publicação de produção adicional**
+(estimativa: 15 créditos). Isso fica sujeito à decisão final e à
+preservação da reserva operacional. A quarta salvaguarda (§4) mantém-se:
+nenhum build indexável sem a normalização ativa.
+
+Passos de cada build de produção, só no momento da migração definitiva e
+com autorização:
 
 1. Se o projeto for renomeado, fazê-lo antes deste build (§4.1).
 2. Confirmar que `www.riacanalhairdesign.pt` é o **domínio principal** do
@@ -430,17 +473,17 @@ Só no momento da migração definitiva, com autorização:
    Builds e **apenas o contexto Production** (não usar "All deploy
    contexts"):
    - `NORMALIZE_HOSTNAMES` = `true`;
-   - `ALLOW_SEARCH_INDEXING` = `true`. Sem a anterior, o build falha
-     (quarta salvaguarda).
-4. Fazer um novo deploy de produção. O log mostra `indexação PERMITIDA
-   (produção oficial)` e `normalização de hostnames ATIVA (2 regras por
-   hostname)`.
+   - `ALLOW_SEARCH_INDEXING` = `true`, só no passo 5 da estratégia
+     faseada. Sem a anterior, o build falha (quarta salvaguarda).
+4. Fazer um novo deploy de produção. O log mostra `normalização de
+   hostnames ATIVA (2 regras por hostname)` e, só no build indexável,
+   `indexação PERMITIDA (produção oficial)`.
 5. Fazer as verificações obrigatórias seguintes antes de dar a publicação
    por concluída:
 
 | Endereço | Esperado | Como |
 | --- | --- | --- |
-| domínio oficial | indexável | `npm run verify:deploy -- https://www.riacanalhairdesign.pt --domain` |
+| domínio oficial | `noindex` no build faseado (passo 2); indexável só no build do passo 5 | `npm run verify:deploy -- https://www.riacanalhairdesign.pt --domain` (no domínio oficial exige indexação: no build do passo 2 a verificação de indexação falha como esperado e o `noindex` confirma-se por `curl -sI`) |
 | `<site>.netlify.app` | 301 para o domínio oficial, com caminho e query | `curl -sI 'https://<site>.netlify.app/termos?x=1'` → `location` |
 | permalink do deploy publicado | 301 para o domínio oficial, com caminho e query | `curl -sI 'https://<id>--<site>.netlify.app/termos?x=1'` |
 | deploy de produção não publicado | bloqueado (firewall de Versions) ou, se acessível, redirect da normalização | permalink desse deploy |

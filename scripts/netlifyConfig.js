@@ -103,6 +103,8 @@ function isOfficialUrl(value) {
 const SITE_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /** ID de deploy da Netlify (24 dígitos hexadecimais, início do DEPLOY_URL). */
 const DEPLOY_ID_PATTERN = /^[0-9a-f]{24}$/;
+/** Comprimento máximo de um label DNS (RFC 1035). */
+const DNS_LABEL_MAX = 63;
 
 /**
  * Normalização de hostnames: só com as TRÊS condições — opção explícita
@@ -117,9 +119,10 @@ const DEPLOY_ID_PATTERN = /^[0-9a-f]{24}$/;
  *   https://<DEPLOY_ID>--<SITE_NAME>.netlify.app/* (DEPLOY_URL) → idem
  * Os metadados da Netlify (SITE_NAME, DEPLOY_ID, DEPLOY_URL) são validados
  * antes: formato estrito (sem credenciais, porta, caminho, query, fragmento
- * ou espaços, que poderiam introduzir regras) e DEPLOY_URL igual ao
- * permalink de DEPLOY_ID em SITE_NAME. Ativa e incoerente é erro (sem eco
- * dos valores): o build falha em vez de gerar regras erradas.
+ * ou espaços, que poderiam introduzir regras), label DNS do permalink com
+ * 63 caracteres no máximo e DEPLOY_URL igual ao permalink de DEPLOY_ID em
+ * SITE_NAME. Ativa e incoerente é erro (sem eco dos valores): o build
+ * falha em vez de gerar regras erradas.
  */
 export function resolveHostnameNormalization(env) {
   const off = (reason) => ({ active: false, reason, rules: [] });
@@ -136,6 +139,10 @@ export function resolveHostnameNormalization(env) {
   if (!DEPLOY_ID_PATTERN.test(id)) fail("DEPLOY_ID ausente ou com formato inesperado");
   const mainHost = `${site}.${NETLIFY_APP}`;
   const permalinkHost = `${id}--${mainHost}`;
+  // Primeiro label do permalink (<DEPLOY_ID>--<SITE_NAME>): máximo de 63
+  // octetos por label DNS (RFC 1035), ou seja, SITE_NAME até 37 caracteres
+  // neste formato.
+  if (`${id}--${site}`.length > DNS_LABEL_MAX) fail("SITE_NAME demasiado longo para o label DNS do permalink");
   // Igualdade exata com o formato documentado (só se tolera a barra final).
   if (!["", "/"].map((end) => `https://${permalinkHost}${end}`).includes(env.DEPLOY_URL ?? "")) {
     fail("DEPLOY_URL ausente ou diferente do permalink de DEPLOY_ID em SITE_NAME");
