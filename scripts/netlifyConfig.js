@@ -26,6 +26,7 @@
 import fs from "fs";
 import path from "path";
 import { NOT_FOUND_META, ROUTES_META, SITE_URL } from "../src/app/seo/routeMeta.js";
+import { permalinkExperimentRule, renderExperimentRule } from "./permalinkRedirectExperiment.js";
 
 export const GENERATED_MARK = "# Gerado por scripts/netlifyConfig.js (build da Netlify). Não editar.";
 export const GENERATED_FILES = ["_headers", "_redirects"];
@@ -175,13 +176,21 @@ export function redirectRules(routes = ROUTES_META, notFound = NOT_FOUND_META) {
   return rules;
 }
 
-/** Conteúdo do _redirects (LF, colunas alinhadas). */
-export function renderRedirects(rules = redirectRules()) {
+/**
+ * Conteúdo do _redirects (LF, colunas alinhadas). `experimentRule` (D.2.1,
+ * experimental) só existe num Deploy Preview da branch de ensaio: fica em
+ * primeiro lugar, antes das regras por caminho; sem ela o output é o anterior.
+ */
+export function renderRedirects(rules = redirectRules(), experimentRule = null) {
   const width = Math.max(...rules.map((r) => r.from.length));
   const toWidth = Math.max(...rules.map((r) => r.to.length));
   const line = (r) => `${r.from.padEnd(width)}  ${r.to.padEnd(toWidth)}  ${r.status}`;
+  const experiment = experimentRule
+    ? ["# EXPERIMENTAL (D.2.1): permalink deste Deploy Preview → alias do mesmo preview.", renderExperimentRule(experimentRule), ""]
+    : [];
   return [
     GENERATED_MARK,
+    ...experiment,
     "# Netlify _redirects. Com Pretty URLs, /<rota>.html seria servido com 200:",
     "# 301 forçado (\"!\": o ficheiro existe) para o URL público; query preservada.",
     ...rules.filter((r) => r.status === "301!").map(line),
@@ -229,7 +238,7 @@ export function removeGenerated(outDir) {
  * ficheiros existentes, cabeçalhos de segurança e noindex conforme a
  * política, origens e destinos dos redirects existentes).
  */
-export function verifyGenerated(outDir, { headers, redirects, assets, indexing }) {
+export function verifyGenerated(outDir, { headers, redirects, assets, indexing, experimentRule = null }) {
   const problems = [];
   const read = (name) => (fs.existsSync(path.join(outDir, name)) ? fs.readFileSync(path.join(outDir, name), "utf8") : null);
   const exists = (rulePath) => fs.existsSync(path.join(outDir, ...rulePath.slice(1).split("/")));
@@ -257,6 +266,11 @@ export function verifyGenerated(outDir, { headers, redirects, assets, indexing }
   }
   for (const line of (writtenRedirects ?? "").split("\n")) {
     if (!line || line.startsWith("#")) continue;
+    // Regra por hostname (experimental): aceite só por igualdade exata com a gerada.
+    if (/^https?:\/\//i.test(line)) {
+      if (!experimentRule || line !== renderExperimentRule(experimentRule)) problems.push(`regra por hostname inesperada: ${line.trim()}`);
+      continue;
+    }
     const [from, to, status, extra] = line.trim().split(/\s+/);
     const file = status === "404!" ? to : from;
     if (extra !== undefined || !RULE_PATH.test(from) || !exists(file)) problems.push(`regra de redirect inválida: ${line.trim()}`);
@@ -294,11 +308,12 @@ export function generate({ outDir, publicDir, env }) {
     }
     const headers = renderHeaders({ assets, hasManifest: files.includes(MANIFEST), indexing });
     const rules = redirectRules();
-    const redirects = renderRedirects(rules);
+    const experimentRule = permalinkExperimentRule(env);
+    const redirects = renderRedirects(rules, experimentRule);
     fs.writeFileSync(path.join(outDir, "_headers"), headers);
     fs.writeFileSync(path.join(outDir, "_redirects"), redirects);
-    verifyGenerated(outDir, { headers, redirects, assets, indexing });
-    return { assets: assets.length, rules: rules.length, indexing };
+    verifyGenerated(outDir, { headers, redirects, assets, indexing, experimentRule });
+    return { assets: assets.length, rules: rules.length, indexing, experimentRule };
   } catch (err) {
     removeGenerated(outDir);
     throw err;

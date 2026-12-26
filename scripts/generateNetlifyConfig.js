@@ -24,6 +24,10 @@ try {
     ? "indexação PERMITIDA (produção oficial)"
     : `indexação bloqueada — noindex (${result.indexing.reason})`;
   console.log(`[netlify-config] _headers: ${result.assets} assets imutáveis, ${index}; _redirects: ${result.rules} regras`);
+  if (result.experimentRule) {
+    // EXPERIMENTAL (D.2.1): hostnames públicos do projeto experimental, sem segredos.
+    console.log(`[netlify-config] EXPERIMENTAL: regra por hostname ${result.experimentRule.from} → ${result.experimentRule.to} ${result.experimentRule.status}`);
+  }
 } catch (err) {
   console.error(err instanceof Error ? err.message : String(err));
   process.exitCode = 1;

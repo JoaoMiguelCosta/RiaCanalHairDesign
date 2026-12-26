@@ -44,7 +44,7 @@ const headers = () => fs.readFileSync(path.join(outDir, "_headers"), "utf8");
 beforeAll(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "netlify-cli-"));
   project = path.join(tmp, "projeto");
-  for (const file of ["scripts/netlifyConfig.js", "scripts/generateNetlifyConfig.js", "src/app/seo/routeMeta.js"]) {
+  for (const file of ["scripts/netlifyConfig.js", "scripts/permalinkRedirectExperiment.js", "scripts/generateNetlifyConfig.js", "src/app/seo/routeMeta.js"]) {
     write(path.join(project, file), fs.readFileSync(path.join(REPO, file), "utf8"));
   }
   write(path.join(project, "package.json"), JSON.stringify({ type: "module" }));
@@ -124,6 +124,24 @@ describe("generateNetlifyConfig.js (CLI)", () => {
     for (const name of fs.readdirSync(outDir).filter((n) => n.toLowerCase() === "_headers" || n === "_redirects")) {
       expect(fs.readFileSync(path.join(outDir, name), "utf8")).toBe("/*\n  X-Teste: 1\n");
     }
+  });
+
+  test("EXPERIMENTAL (D.2.1): Deploy Preview da branch de ensaio regista e escreve a regra por hostname", () => {
+    const id = "6b2000000000000000000abc";
+    const site = "riacanalhairdesign-experimental";
+    const { code, stdout, stderr } = run(project, {
+      CONTEXT: "deploy-preview",
+      HEAD: "test/netlify-permalink-redirects",
+      SITE_NAME: site,
+      DEPLOY_ID: id,
+      DEPLOY_URL: `https://${id}--${site}.netlify.app`,
+      DEPLOY_PRIME_URL: `https://deploy-preview-11--${site}.netlify.app`,
+      REVIEW_ID: "11",
+    });
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+    expect(stdout).toContain(`EXPERIMENTAL: regra por hostname https://${id}--${site}.netlify.app/* → https://deploy-preview-11--${site}.netlify.app/:splat 301!`);
+    expect(headers()).toContain("X-Robots-Tag: noindex");
   });
 
   test("diretório de output inexistente: código 1, nada é criado", () => {
