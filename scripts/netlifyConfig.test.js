@@ -310,10 +310,11 @@ describe("consistência da configuração do repositório", () => {
     expect(toml).toMatch(/^\[build\.processing\.html\]\s*\n\s*pretty_urls = true/m);
   });
 
-  test("netlify.toml sem headers/redirects/funções nem indexação", () => {
+  test("netlify.toml sem headers/redirects/funções nem indexação ou normalização", () => {
     expect(toml).not.toMatch(/^\s*\[\[(headers|redirects)\]\]/m);
     expect(toml).not.toMatch(/^\s*\[(functions|edge_functions)/m);
     expect(toml).not.toMatch(/^\s*ALLOW_SEARCH_INDEXING\s*=/m);
+    expect(toml).not.toMatch(/^\s*NORMALIZE_HOSTNAMES\s*=/m);
   });
 
   test("build:netlify reutiliza o build e corre o ponto de entrada do gerador; Vercel inalterada", () => {

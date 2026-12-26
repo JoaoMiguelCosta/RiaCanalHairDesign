@@ -12,6 +12,10 @@
 //   Netlify serviria os ficheiros .html com 200 (URL duplicado, soft-404 na
 //   aplicação); "!" é obrigatório porque os ficheiros existem.
 //   /404 → 404.html com HTTP 404 (sem "!" o ficheiro seria servido com 200).
+//   Normalização de hostnames (NORMALIZE_HOSTNAMES, ver
+//   resolveHostnameNormalization): só na produção oficial, duas regras por
+//   hostname ANTES das regras por caminho — <site>.netlify.app e o permalink
+//   deste deploy → domínio oficial (301!, caminho e query preservados).
 //
 // _headers
 //   - cabeçalhos de segurança em todas as respostas (os mesmos do vercel.json,
@@ -30,6 +34,9 @@ import { NOT_FOUND_META, ROUTES_META, SITE_URL } from "../src/app/seo/routeMeta.
 export const GENERATED_MARK = "# Gerado por scripts/netlifyConfig.js (build da Netlify). Não editar.";
 export const GENERATED_FILES = ["_headers", "_redirects"];
 export const INDEXING_ENV = "ALLOW_SEARCH_INDEXING";
+export const NORMALIZE_ENV = "NORMALIZE_HOSTNAMES";
+/** Domínio dos subdomínios e permalinks da Netlify. */
+export const NETLIFY_APP = "netlify.app";
 export const MANIFEST = "site.webmanifest";
 export const IMMUTABLE = "public, max-age=31536000, immutable";
 /** build.assetsDir do Vite (valor por omissão; confirmado por teste). Reservado ao build. */
@@ -68,22 +75,94 @@ const NETLIFY_FILES = new Set([...GENERATED_FILES, "netlify.toml"]);
  * servem esse deploy (ver docs/NETLIFY.md §4).
  */
 export function resolveIndexing(env) {
-  const value = (env[INDEXING_ENV] ?? "").trim();
-  if (value !== "" && value !== "true" && value !== "false") {
-    throw new Error(`${INDEXING_ENV} inválido: valores aceites "true" ou "false"`);
-  }
-  if (value !== "true") return { indexable: false, reason: `${INDEXING_ENV} não está a "true"` };
+  if (readFlag(env, INDEXING_ENV) !== "true") return { indexable: false, reason: `${INDEXING_ENV} não está a "true"` };
   if (env.CONTEXT !== "production") return { indexable: false, reason: "CONTEXT não é production" };
-  let origin = null;
-  try {
-    origin = new URL(env.URL).origin;
-  } catch {
-    // URL ausente ou inválido: nunca indexável
-  }
-  if (origin !== new URL(SITE_URL).origin) {
-    return { indexable: false, reason: `URL do site não é ${SITE_URL}` };
-  }
+  if (!isOfficialUrl(env.URL)) return { indexable: false, reason: `URL do site não é ${SITE_URL}` };
   return { indexable: true, reason: "produção oficial" };
+}
+
+/** Variável booleana explícita: "true", "false" ou ausente/vazia; outro valor é erro (sem eco do valor). */
+function readFlag(env, name) {
+  const value = (env[name] ?? "").trim();
+  if (value !== "" && value !== "true" && value !== "false") {
+    throw new Error(`${name} inválido: valores aceites "true" ou "false"`);
+  }
+  return value;
+}
+
+/** URL principal do site (variável URL da Netlify) igual ao domínio oficial (barra final tolerada). */
+function isOfficialUrl(value) {
+  try {
+    return new URL(value).origin === new URL(SITE_URL).origin;
+  } catch {
+    return false; // ausente ou inválido
+  }
+}
+
+/** Nome de site da Netlify: minúsculas, dígitos e "-" (sem "--", o separador dos permalinks). */
+const SITE_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+/** ID de deploy da Netlify (24 dígitos hexadecimais, início do DEPLOY_URL). */
+const DEPLOY_ID_PATTERN = /^[0-9a-f]{24}$/;
+
+/**
+ * Normalização de hostnames: só com as TRÊS condições — opção explícita
+ * (NORMALIZE_HOSTNAMES=true), CONTEXT=production e URL igual ao domínio
+ * oficial (SITE_URL). Fora disso (build local, Deploy Preview, branch
+ * deploy, projeto sem o domínio oficial) fica desativada, sem erro. É
+ * independente de ALLOW_SEARCH_INDEXING: um build pode ter as regras e
+ * noindex.
+ *
+ * Ativa, gera exatamente duas regras 301! para o domínio oficial:
+ *   https://<SITE_NAME>.netlify.app/*           → <SITE_URL>/:splat
+ *   https://<DEPLOY_ID>--<SITE_NAME>.netlify.app/* (DEPLOY_URL) → idem
+ * Os metadados da Netlify (SITE_NAME, DEPLOY_ID, DEPLOY_URL) são validados
+ * antes: formato estrito (sem credenciais, porta, caminho, query, fragmento
+ * ou espaços, que poderiam introduzir regras) e DEPLOY_URL igual ao
+ * permalink de DEPLOY_ID em SITE_NAME. Ativa e incoerente é erro (sem eco
+ * dos valores): o build falha em vez de gerar regras erradas.
+ */
+export function resolveHostnameNormalization(env) {
+  const off = (reason) => ({ active: false, reason, rules: [] });
+  if (readFlag(env, NORMALIZE_ENV) !== "true") return off(`${NORMALIZE_ENV} não está a "true"`);
+  if (env.CONTEXT !== "production") return off("CONTEXT não é production");
+  if (!isOfficialUrl(env.URL)) return off(`URL do site não é ${SITE_URL}`);
+
+  const fail = (detail) => {
+    throw new Error(`[netlify-config] ${NORMALIZE_ENV} ativo com metadados da Netlify inválidos: ${detail}`);
+  };
+  const site = env.SITE_NAME ?? "";
+  const id = env.DEPLOY_ID ?? "";
+  if (!SITE_NAME_PATTERN.test(site) || site.includes("--")) fail("SITE_NAME ausente ou com formato inesperado");
+  if (!DEPLOY_ID_PATTERN.test(id)) fail("DEPLOY_ID ausente ou com formato inesperado");
+  const mainHost = `${site}.${NETLIFY_APP}`;
+  const permalinkHost = `${id}--${mainHost}`;
+  // Igualdade exata com o formato documentado (só se tolera a barra final).
+  if (!["", "/"].map((end) => `https://${permalinkHost}${end}`).includes(env.DEPLOY_URL ?? "")) {
+    fail("DEPLOY_URL ausente ou diferente do permalink de DEPLOY_ID em SITE_NAME");
+  }
+
+  const target = new URL(SITE_URL);
+  if (target.protocol !== "https:" || target.port || target.username || target.password || target.search || target.hash
+    || target.pathname !== "/" || target.hostname === NETLIFY_APP || target.hostname.endsWith(`.${NETLIFY_APP}`)) {
+    fail("SITE_URL não é um domínio oficial https:// simples");
+  }
+  const to = `${target.origin}/:splat`;
+  const rules = [mainHost, permalinkHost].map((host) => ({ from: `https://${host}/*`, to, status: "301!" }));
+  if (rules.some((r) => new URL(r.from.slice(0, -1)).hostname === target.hostname)) fail("origem igual ao destino");
+  return { active: true, reason: "produção oficial", rules };
+}
+
+/**
+ * Quarta salvaguarda da indexação: um build indexável exige a normalização
+ * ativa com as duas regras. Sem ela o build falha (nunca um artefacto
+ * indexável sem a proteção complementar dos hostnames da Netlify).
+ */
+export function assertIndexingSafeguard(indexing, normalization) {
+  if (indexing.indexable && !(normalization.active && normalization.rules.length === 2)) {
+    throw new Error(
+      `[netlify-config] indexação pedida sem ${NORMALIZE_ENV}=true: um build indexável exige a normalização de hostnames ativa (ver docs/NETLIFY.md §4)`,
+    );
+  }
 }
 
 /**
@@ -175,13 +254,32 @@ export function redirectRules(routes = ROUTES_META, notFound = NOT_FOUND_META) {
   return rules;
 }
 
-/** Conteúdo do _redirects (LF, colunas alinhadas). */
-export function renderRedirects(rules = redirectRules()) {
+/** Linhas das regras por hostname (colunas alinhadas entre si). */
+export function hostRuleLines(hostRules) {
+  const width = Math.max(0, ...hostRules.map((r) => r.from.length));
+  return hostRules.map((r) => `${r.from.padEnd(width)}  ${r.to}  ${r.status}`);
+}
+
+/**
+ * Conteúdo do _redirects (LF, colunas alinhadas). As regras por hostname
+ * (normalização ativa) ficam primeiro, antes das regras por caminho; sem
+ * elas o conteúdo é o da implementação anterior, byte a byte.
+ */
+export function renderRedirects(rules = redirectRules(), hostRules = []) {
   const width = Math.max(...rules.map((r) => r.from.length));
   const toWidth = Math.max(...rules.map((r) => r.to.length));
   const line = (r) => `${r.from.padEnd(width)}  ${r.to.padEnd(toWidth)}  ${r.status}`;
+  const hosts = hostRules.length
+    ? [
+        `# Normalização de hostnames (${NORMALIZE_ENV}): o subdomínio ${NETLIFY_APP} e o permalink`,
+        "# deste deploy → domínio oficial (301!, caminho e query preservados).",
+        ...hostRuleLines(hostRules),
+        "",
+      ]
+    : [];
   return [
     GENERATED_MARK,
+    ...hosts,
     "# Netlify _redirects. Com Pretty URLs, /<rota>.html seria servido com 200:",
     "# 301 forçado (\"!\": o ficheiro existe) para o URL público; query preservada.",
     ...rules.filter((r) => r.status === "301!").map(line),
@@ -227,9 +325,12 @@ export function removeGenerated(outDir) {
  * Validação final dos ficheiros escritos: iguais aos produzidos nesta
  * execução e estruturalmente coerentes com o output (regras de cache só para
  * ficheiros existentes, cabeçalhos de segurança e noindex conforme a
- * política, origens e destinos dos redirects existentes).
+ * política, origens e destinos dos redirects existentes). Regras por
+ * hostname: só as autorizadas e geradas nesta execução, por igualdade exata,
+ * na mesma ordem, sem duplicados e todas antes das regras por caminho; um
+ * build indexável tem de ter as duas (quarta salvaguarda).
  */
-export function verifyGenerated(outDir, { headers, redirects, assets, indexing }) {
+export function verifyGenerated(outDir, { headers, redirects, assets, indexing, hostRules = [] }) {
   const problems = [];
   const read = (name) => (fs.existsSync(path.join(outDir, name)) ? fs.readFileSync(path.join(outDir, name), "utf8") : null);
   const exists = (rulePath) => fs.existsSync(path.join(outDir, ...rulePath.slice(1).split("/")));
@@ -255,12 +356,26 @@ export function verifyGenerated(outDir, { headers, redirects, assets, indexing }
   for (const p of rules.keys()) {
     if (p !== "/*" && (!RULE_PATH.test(p) || !exists(p))) problems.push(`regra para caminho inexistente ou inseguro: ${p}`);
   }
+  const writtenHostLines = [];
+  let pathRuleSeen = false;
   for (const line of (writtenRedirects ?? "").split("\n")) {
     if (!line || line.startsWith("#")) continue;
+    // Qualquer origem com esquema (URL completo) é uma regra por hostname.
+    if (/^\s*[a-z][a-z0-9+.-]*:/i.test(line)) {
+      writtenHostLines.push(line);
+      if (pathRuleSeen) problems.push(`regra por hostname depois das regras por caminho: ${line.trim()}`);
+      continue;
+    }
+    pathRuleSeen = true;
     const [from, to, status, extra] = line.trim().split(/\s+/);
     const file = status === "404!" ? to : from;
     if (extra !== undefined || !RULE_PATH.test(from) || !exists(file)) problems.push(`regra de redirect inválida: ${line.trim()}`);
   }
+  const expectedHostLines = hostRuleLines(hostRules);
+  if (writtenHostLines.length !== expectedHostLines.length || writtenHostLines.some((l, i) => l !== expectedHostLines[i])) {
+    problems.push(`regras por hostname inesperadas, duplicadas ou alteradas (esperadas: ${expectedHostLines.length}, escritas: ${writtenHostLines.length})`);
+  }
+  if (indexing.indexable && writtenHostLines.length !== 2) problems.push("build indexável sem as duas regras de normalização de hostnames");
   if (problems.length) throw new Error(`[netlify-config] configuração gerada inválida:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
 }
 
@@ -284,6 +399,8 @@ export function generate({ outDir, publicDir, env }) {
       throw new Error(`[netlify-config] ${outDir} não contém um build (falta ${ROUTES_META[0].document})`);
     }
     const indexing = resolveIndexing(env);
+    const normalization = resolveHostnameNormalization(env);
+    assertIndexingSafeguard(indexing, normalization);
     const { files, special } = listFiles(outDir);
     const publicFiles = fs.existsSync(publicDir) ? listFiles(publicDir).files : [];
     const { assets, unexpected } = classifyFiles(files, publicFiles);
@@ -294,11 +411,13 @@ export function generate({ outDir, publicDir, env }) {
     }
     const headers = renderHeaders({ assets, hasManifest: files.includes(MANIFEST), indexing });
     const rules = redirectRules();
-    const redirects = renderRedirects(rules);
+    const hostRules = normalization.rules;
+    const redirects = renderRedirects(rules, hostRules);
     fs.writeFileSync(path.join(outDir, "_headers"), headers);
     fs.writeFileSync(path.join(outDir, "_redirects"), redirects);
-    verifyGenerated(outDir, { headers, redirects, assets, indexing });
-    return { assets: assets.length, rules: rules.length, indexing };
+    verifyGenerated(outDir, { headers, redirects, assets, indexing, hostRules });
+    // rules = número real de regras escritas no _redirects (caminho + hostname).
+    return { assets: assets.length, rules: rules.length + hostRules.length, hostRules: hostRules.length, indexing, normalization };
   } catch (err) {
     removeGenerated(outDir);
     throw err;
