@@ -14,7 +14,7 @@
     },
     {
       "variant": "variant2",
-      "title": "Unhas",
+      "title": "UNHAS",
       "subtitle": "Mesa de Unhas",
       "description": "Arte e Precisão",
       "subtitle1": "Estação de Unhas",
@@ -63,6 +63,8 @@
   "videoCard": {
     "variant": "variant1",
     "title": "EM AÇÃO",
+    "subtitle": "Bastidores do Salão",
+    "description": "Arte e Dedicação",
     "subtitle1": "Bastidores da Beleza",
     "description1": "Instantes autênticos que revelam a dedicação, o cuidado e a paixão por trás de cada transformação.",
     "videoKey": "moments"

@@ -28,7 +28,8 @@ const FooterLegalBar = () => {
   return (
     <div className={bar}>
       <div className={left}>
-        © 2025 Ria Canal Hair Design. Todos os direitos reservados.
+        © {new Date().getFullYear()} Ria Canal Hair Design. Todos os direitos
+        reservados.
       </div>
 
       <nav className={right} aria-label="Links legais">

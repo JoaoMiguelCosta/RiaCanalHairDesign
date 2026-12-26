@@ -22,3 +22,19 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Testes: relatórios e resultados gerados (Vitest / Playwright)
+coverage
+playwright-report
+test-results
+blob-report
+
+# Ligação local ao projeto Vercel (vercel link / vercel pull)
+.vercel
+
+# Variáveis de ambiente locais (podem conter segredos); só o exemplo é versionável
+.env*
+!.env.example
+
+# Saída local do Playwright MCP (snapshots, consola)
+.playwright-mcp/
