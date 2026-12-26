@@ -191,6 +191,19 @@ npm run build:netlify          # dist/ + dist/_headers + dist/_redirects
 O `!` é obrigatório: os ficheiros existem e, com Pretty URLs, seriam
 servidos com 200.
 
+Com a **normalização de hostnames** ativa (só na produção oficial, §4.1),
+o gerador acrescenta antes destas regras exatamente duas regras por
+hostname. Exemplo com metadados fictícios (`SITE_NAME=site-ficticio-rcd`,
+`DEPLOY_ID=0123456789abcdef01234567`):
+
+```
+https://site-ficticio-rcd.netlify.app/*                            https://www.riacanalhairdesign.pt/:splat  301!
+https://0123456789abcdef01234567--site-ficticio-rcd.netlify.app/*  https://www.riacanalhairdesign.pt/:splat  301!
+```
+
+Sem normalização, o `_redirects` é igual, byte a byte, ao de antes desta
+funcionalidade.
+
 **`_headers`**, a partir do inventário real do `dist/`:
 
 - `/*` recebe:
@@ -274,6 +287,14 @@ tempo, no build:
 `CONTEXT=production` sozinho nunca basta. Um valor inválido em
 `ALLOW_SEARCH_INDEXING` faz falhar o build.
 
+**Quarta salvaguarda.** Se as três condições permitirem a indexação mas a
+normalização de hostnames (§4.1) não estiver ativa com as duas regras, **o
+build falha**: nunca se gera um artefacto indexável sem essa proteção
+complementar. A validação final do gerador confirma ainda que um build
+indexável tem as duas regras no `_redirects` escrito. Esta salvaguarda é de
+build: **não prova** que a plataforma aplica os redirects. A validação HTTP
+depois da publicação continua obrigatória.
+
 Não muda com isto:
 
 - o `noindex` do `404.html` (meta robots);
@@ -309,38 +330,171 @@ volta a removê-lo.
 O **canonical não substitui** o noindex nem o controlo de acesso: indica a
 URL preferida, mas não impede que outra cópia seja rastreada ou indexada.
 
-**Medidas complementares (por avaliar, não implementadas).** O `_redirects`
-da Netlify suporta regras com URL completo na origem, que dependem do
-domínio. Isso permitiria, por exemplo, redirecionar `<site>.netlify.app`
-para o domínio oficial. Não está validado como isto se comporta nos
-permalinks, e nenhuma proteção por hostname está demonstrada. Avaliar estas
-medidas, para evitar a exposição indexável do subdomínio Netlify, dos
-permalinks e dos deploys não publicados, é um **requisito da Fase D** (§8.2).
+### 4.1 Normalização de hostnames (`NORMALIZE_HOSTNAMES`)
 
-**Ativar mais tarde (NÃO ativar nesta fase).** Só no momento da migração
-definitiva, com autorização:
+Objetivo: o subdomínio `<site>.netlify.app` e o permalink do deploy
+publicado (`<id>--<site>.netlify.app`) redirecionam para o domínio oficial,
+em vez de servirem uma cópia do site, eventualmente indexável.
 
-1. Confirmar que `www.riacanalhairdesign.pt` é o **domínio principal** do
+**Ativação:** só com as três condições ao mesmo tempo, no build:
+
+1. `NORMALIZE_HOSTNAMES=true`, uma variável explícita;
+2. `CONTEXT=production`;
+3. `URL` igual ao domínio oficial (`SITE_URL` de `src/app/seo/routeMeta.js`).
+
+Ausente, vazia ou `false`, fica desativada. Num build local, num Deploy
+Preview, num branch deploy ou num projeto sem o domínio oficial configurado
+também fica desativada, sem erro. Um valor inválido faz falhar o build, sem
+mostrar o valor. É **independente** de `ALLOW_SEARCH_INDEXING`: pode haver um
+build com as regras e com noindex.
+
+**Regras geradas:** as duas da §3, com `301!`. Caminho e query são
+preservados (splat; a Netlify passa a query). O destino deriva de `SITE_URL`
+e nada no código fixa o nome do projeto, um ID de deploy, uma branch ou um
+PR. Não há redirect global nem regra que corresponda ao domínio oficial. O
+redirect do apex para `www` é da Netlify e é validado na migração.
+
+**Metadados da Netlify:** usa as variáveis de build `SITE_NAME`, `DEPLOY_ID`
+e `DEPLOY_URL`. Com a normalização ativa, valida-as antes de escrever:
+
+- `SITE_NAME`: minúsculas, dígitos e `-`, sem `--`, a começar e acabar
+  por letra ou dígito;
+- `DEPLOY_ID`: 24 dígitos hexadecimais;
+- primeiro label DNS do permalink (`<DEPLOY_ID>--<SITE_NAME>`) com 63
+  caracteres no máximo (RFC 1035). Com o `DEPLOY_ID` de 24 caracteres e o
+  separador `--`, isto limita o `SITE_NAME` a 37 caracteres **neste formato
+  de permalink**. É um limite derivado do formato usado pela implementação,
+  não um limite documentado da Netlify para nomes de projeto;
+- `DEPLOY_URL` igual a `https://<DEPLOY_ID>--<SITE_NAME>.netlify.app`, com
+  barra final tolerada.
+
+Rejeita credenciais, portas, caminhos, query, fragmentos, espaços ou novas
+linhas, que poderiam introduzir regras. Metadados em falta ou incoerentes
+fazem falhar o build. A validação final só aceita as regras por hostname
+geradas nessa execução, por igualdade exata, na mesma ordem, sem duplicados
+e antes das regras por caminho. O log indica se a normalização está ativa e
+o número real de regras.
+
+**Nome do projeto:** as regras usam o `SITE_NAME` do momento do build.
+- Se o projeto for renomeado (com autorização), fazer isso **antes** do
+  build que incorpora os hostnames definitivos.
+- Depois de qualquer mudança de nome é preciso um **novo build**: os
+  deploys anteriores continuam a apontar para o nome antigo.
+
+**Rollback:** publicar um deploy anterior repõe também o `_redirects` desse
+deploy. Um deploy construído sem normalização volta a deixar o
+`<site>.netlify.app` sem redirect enquanto estiver publicado.
+
+**Contexto de build e estado de publicação:** a normalização depende do
+contexto e dos metadados **do build**, não de o deploy estar publicado (o
+build não deteta nem pode detetar a publicação futura):
+
+- Deploy Previews e branch deploys: nunca têm normalização e têm `noindex`.
+- Deploys de contexto `production`: podem ter a normalização ativa mesmo
+  enquanto não publicados (candidatos feitos com o auto publishing
+  bloqueado, deploys anteriores).
+- Candidato sem normalização: pode ser validado diretamente no seu
+  permalink, quando a proteção de acesso o permite.
+- Candidato com normalização: o seu permalink poderá redirecionar para o
+  domínio oficial, quando a plataforma deixar o pedido chegar aos redirects.
+
+A proteção dos deploys não publicados e dos previews é complementar e
+independente da normalização: a privacidade do projeto e, com a produção
+pública, o firewall de Versions (Allow 192.0.2.1/32 e "Block the visitor"),
+validado na Fase D.1.1 nos clientes testados.
+
+**Ensaio D.2.1 (Deploy Preview, privado; PR #11 fechado sem merge):**
+- Uma regra com o host de `DEPLOY_URL` foi aceite ("5 redirect rules
+  processed") e aplicada ao permalink do preview.
+- Pedidos autenticados a `/`, `/termos`, `/privacidade`, a `/termos` com
+  query, a um asset e a `/404` terminaram no alias com o mesmo caminho e
+  query. A regra por hostname precedeu as regras por caminho e não houve
+  ciclos.
+- Sem sessão, a proteção da plataforma (401) atua antes dos redirects.
+- **Limitações:**
+  - o código 301 e o `Location` não foram observados diretamente;
+  - não foi testado num deploy de produção publicado;
+  - o redirect do subdomínio `netlify.app` não foi testado.
+
+**Validar um candidato que já redireciona para o domínio oficial.** Com a
+normalização ativa, o permalink do candidato poderá redirecionar em vez de
+servir o conteúdo. Por isso:
+
+1. Validar primeiro um build equivalente **sem** normalização, do mesmo
+   commit, no seu permalink.
+2. Comparar, pela API da Netlify, o inventário (caminhos e SHA-1) dos dois
+   builds, no mesmo ambiente e commit. Só devem diferir os ficheiros de
+   configuração esperados: `_redirects`, e também `_headers` se a indexação
+   for ativada. Isto prova a equivalência dos artefactos, **não** que a
+   plataforma executa as regras.
+3. Depois da publicação autorizada, validar os redirects diretamente por
+   HTTP. Não confundir a resposta da versão antiga na Vercel (DNS ainda em
+   propagação) com a nova produção na Netlify; confirmar pelo `Server` e
+   pelos cabeçalhos.
+
+**Pendente (não declarar resolvido):** em produção, código HTTP,
+`Location`, caminhos, query, cache, Range, ausência de ciclos e
+comportamento de cada hostname (§8.2). A proteção definitiva por hostname
+**não** está comprovada.
+
+### 4.2 Ativação na migração (NÃO ativar nesta fase)
+
+**Estratégia recomendada: ativação faseada.** É planeamento e **não**
+autoriza a execução. A sequência operacional concreta, incluindo o que
+depende da alteração DNS, é definida na Fase D.3. Nem todos os requisitos
+de HTTPS podem ser cumpridos antes da alteração DNS: a emissão do
+certificado do domínio oficial na Netlify exige o DNS apontado para ela e
+não há pré-emissão documentada (Fase D.2).
+
+1. Validar um candidato equivalente **sem** normalização e com `noindex`.
+2. Preparar um build com `NORMALIZE_HOSTNAMES=true` e
+   `ALLOW_SEARCH_INDEXING` desativada (normalização com `noindex`).
+3. Comparar os artefactos relevantes dos dois builds, como em §4.1.
+4. Depois de uma publicação autorizada, confirmar de facto o HTTPS, o
+   código dos redirects, o `Location`, os caminhos, a query e a ausência de
+   ciclos.
+5. Só depois de confirmadas as proteções pretendidas, preparar e publicar
+   um build com `NORMALIZE_HOSTNAMES=true` e `ALLOW_SEARCH_INDEXING=true`.
+6. Repetir as validações de indexação e funcionamento no domínio oficial e
+   nos endereços alternativos (tabela abaixo).
+
+A ativação faseada pode exigir uma **publicação de produção adicional**
+(estimativa: 15 créditos). Isso fica sujeito à decisão final e à
+preservação da reserva operacional. A quarta salvaguarda (§4) mantém-se:
+nenhum build indexável sem a normalização ativa.
+
+Passos de cada build de produção, só no momento da migração definitiva e
+com autorização:
+
+1. Se o projeto for renomeado, fazê-lo antes deste build (§4.1).
+2. Confirmar que `www.riacanalhairdesign.pt` é o **domínio principal** do
    site na Netlify, com HTTPS ativo.
-2. Netlify → Project configuration → Environment variables:
-   `ALLOW_SEARCH_INDEXING` = `true`, com o *scope* Builds e **apenas o
-   contexto Production**. Não usar "All deploy contexts".
-3. Fazer um novo deploy de produção. O log mostra `indexação PERMITIDA
-   (produção oficial)`.
-4. Fazer as verificações obrigatórias seguintes antes de dar a publicação
+3. Netlify → Project configuration → Environment variables, com o *scope*
+   Builds e **apenas o contexto Production** (não usar "All deploy
+   contexts"):
+   - `NORMALIZE_HOSTNAMES` = `true`;
+   - `ALLOW_SEARCH_INDEXING` = `true`, só no passo 5 da estratégia
+     faseada. Sem a anterior, o build falha (quarta salvaguarda).
+4. Fazer um novo deploy de produção. O log mostra `normalização de
+   hostnames ATIVA (2 regras por hostname)` e, só no build indexável,
+   `indexação PERMITIDA (produção oficial)`.
+5. Fazer as verificações obrigatórias seguintes antes de dar a publicação
    por concluída:
 
 | Endereço | Esperado | Como |
 | --- | --- | --- |
-| domínio oficial | indexável | `npm run verify:deploy -- https://www.riacanalhairdesign.pt --domain` |
-| `<site>.netlify.app` | redirect para o domínio oficial ou `noindex` | `curl -sI https://<site>.netlify.app/` → `location` ou `x-robots-tag` |
-| permalink do deploy | registar o comportamento; se for indexável, decidir a medida | `curl -sI https://<id>--<site>.netlify.app/` |
-| deploy de produção não publicado | idem | permalink desse deploy |
-| Deploy Preview | `noindex` | `npm run verify:deploy -- <url-do-preview>` |
+| domínio oficial | `noindex` no build faseado (passo 2); indexável só no build do passo 5 | `npm run verify:deploy -- https://www.riacanalhairdesign.pt --domain` (no domínio oficial exige indexação: no build do passo 2 a verificação de indexação falha como esperado e o `noindex` confirma-se por `curl -sI`) |
+| `<site>.netlify.app` | 301 para o domínio oficial, com caminho e query | `curl -sI 'https://<site>.netlify.app/termos?x=1'` → `location` |
+| permalink do deploy publicado | 301 para o domínio oficial, com caminho e query | `curl -sI 'https://<id>--<site>.netlify.app/termos?x=1'` |
+| deploy de produção não publicado | bloqueado (firewall de Versions) ou, se acessível, redirect da normalização | permalink desse deploy |
+| Deploy Preview | `noindex`, sem regras por hostname | `npm run verify:deploy -- <url-do-preview>` |
 | branch deploy | `noindex` | idem |
-| rollback para um deploy com outra política | política conhecida e aceite antes de publicar | ver §7 |
+| rollback para um deploy com outra política | política e regras conhecidas e aceites antes de publicar | ver §7 |
 
-Para reverter: apagar a variável (ou pô-la a `false`) e fazer novo deploy.
+Para reverter a indexação: apagar `ALLOW_SEARCH_INDEXING` (ou pô-la a
+`false`) e fazer novo deploy. Para desativar a normalização, apagar
+primeiro `ALLOW_SEARCH_INDEXING` e depois `NORMALIZE_HOSTNAMES`; caso
+contrário, o build falha.
 
 ## 5. `verify:deploy` na Netlify
 
@@ -463,9 +617,11 @@ qualquer ambiente. Os passos 3 e 5 distinguem o projeto experimental
    - Para deploys futuros, escolher antes assinaturas que difiram entre origem
      e destino. Se nenhuma diferir, a validação é só pelo ID.
 3. **Indexação e acesso:**
-   - Em qualquer ambiente: cada deploy traz a política do seu build (§4). A
-     política do destino tem de ser conhecida e validada no seu permalink
-     antes de ser publicado.
+   - Em qualquer ambiente: cada deploy traz a política do seu build (§4) e
+     as suas regras de normalização de hostnames (§4.1). Ambas têm de ser
+     conhecidas e validadas antes de o destino ser publicado. Se o destino
+     tiver normalização, validar como em §4.1 (build equivalente sem
+     normalização e comparação de inventários).
    - Projeto experimental: confirmar que continua privado (401 de login
      Netlify sem autenticação) e com `X-Robots-Tag: noindex`.
    - Produção oficial: confirmar o acesso público, a política de indexação
@@ -541,13 +697,13 @@ Na Vercel, o rollback continua descrito no [RELEASE.md §4](RELEASE.md#4-rollbac
 
 | O quê | Como | Categoria |
 | --- | --- | --- |
-| Medidas complementares de indexação | avaliar e decidir medidas para o subdomínio `netlify.app`, os permalinks e os deploys não publicados (§4); nenhuma proteção por hostname está demonstrada | preparação |
+| Normalização de hostnames | implementada e condicionada (`NORMALIZE_HOSTNAMES`, §4.1), ainda não ativada. Ensaio D.2.1 aprovado só num Deploy Preview. Validar em produção: 301, `Location`, caminho, query, cache, Range, ausência de ciclos, `<site>.netlify.app` e o permalink publicado. A proteção por hostname **não** está comprovada | após disponibilização |
 | Política de indexação dos deploys candidatos | antes de publicar um deploy ou de fazer um rollback, a política desse deploy é conhecida e validada no seu permalink (§4, §7). Não exige executar um rollback só para testar outra política; qualquer publicação ou rollback continua a exigir autorização explícita | preparação |
-| Ativação da indexação | as três condições de §4, com a variável só no contexto Production | preparação |
+| Ativação da indexação | as três condições de §4 e a quarta salvaguarda (normalização ativa), com as duas variáveis só no contexto Production (§4.2) | preparação |
 | Sequência da migração | domínio, DNS e certificado: a ordem das operações será definida na Fase D. Não se assume que o certificado do domínio próprio possa ser emitido antes de todas as alterações de DNS | preparação |
 | `verify:deploy` no domínio oficial | `npm run verify:deploy -- https://www.riacanalhairdesign.pt --domain` | após disponibilização |
 | HTTPS e HSTS no domínio próprio | confirmar `max-age=63072000` do `_headers` (em `*.netlify.app` prevalece o da Netlify, um único cabeçalho) | após disponibilização |
-| Indexação por hostname | tabela de §4: domínio oficial, subdomínio `netlify.app`, permalinks e deploys não publicados | após disponibilização |
+| Indexação por hostname | tabela de §4.2: domínio oficial, subdomínio `netlify.app`, permalinks e deploys não publicados | após disponibilização |
 | TLS com clientes só-RSA | o certificado `*.netlify.app` é só ECDSA; confirmar o do domínio próprio | após disponibilização |
 | Reprodução de média no WebKit | reprodução, seek e Range com o site acessível, ou num Mac com sessão | após disponibilização |
 | Safari real, iOS, Android e toque | UX, média, Range e gestos em Safari macOS, iPhone e Android reais ([RELEASE.md §2 e §3.1](RELEASE.md#2-checklist-do-preview-deploy)) | dispositivos |

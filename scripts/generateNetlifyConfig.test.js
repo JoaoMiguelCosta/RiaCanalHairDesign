@@ -126,6 +126,46 @@ describe("generateNetlifyConfig.js (CLI)", () => {
     }
   });
 
+  const PROD = {
+    NORMALIZE_HOSTNAMES: "true",
+    CONTEXT: "production",
+    URL: SITE_URL,
+    SITE_NAME: "site-ficticio-rcd",
+    DEPLOY_ID: "0123456789abcdef01234567",
+    DEPLOY_URL: "https://0123456789abcdef01234567--site-ficticio-rcd.netlify.app",
+  };
+
+  test("sem normalização: o log indica-a desativada e 4 regras", () => {
+    const { code, stdout } = run(project);
+    expect(code).toBe(0);
+    expect(stdout).toContain("_redirects: 4 regras; normalização de hostnames desativada");
+  });
+
+  test("produção oficial com normalização (metadados fictícios): log ATIVA, 6 regras, noindex", () => {
+    const { code, stdout, stderr } = run(project, PROD);
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+    expect(stdout).toContain("_redirects: 6 regras; normalização de hostnames ATIVA (2 regras por hostname)");
+    expect(headers()).toContain("X-Robots-Tag: noindex");
+    expect(fs.readFileSync(path.join(outDir, "_redirects"), "utf8")).toMatch(/^https:\/\/site-ficticio-rcd\.netlify\.app\/\*/m);
+  });
+
+  test("NORMALIZE_HOSTNAMES inválido: código 1, sem eco do valor e sem configuração", () => {
+    const { code, stderr } = run(project, { ...PROD, NORMALIZE_HOSTNAMES: "valor-y-invalido" });
+    expect(code).toBe(1);
+    expect(stderr).toContain("NORMALIZE_HOSTNAMES inválido");
+    expect(stderr).not.toContain("valor-y-invalido");
+    expect(generated()).toEqual([]);
+  });
+
+  test("indexação pedida sem normalização: código 1 e sem configuração (nem a anterior)", () => {
+    expect(run(project).code).toBe(0);
+    const { code, stderr } = run(project, { ALLOW_SEARCH_INDEXING: "true", CONTEXT: "production", URL: SITE_URL });
+    expect(code).toBe(1);
+    expect(stderr).toContain("indexação pedida sem NORMALIZE_HOSTNAMES=true");
+    expect(generated()).toEqual([]);
+  });
+
   test("diretório de output inexistente: código 1, nada é criado", () => {
     fs.rmSync(outDir, { recursive: true });
     const { code, stderr } = run(project);

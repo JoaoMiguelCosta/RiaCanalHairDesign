@@ -17,7 +17,9 @@
   # Um .nvmrc ou .node-version teria precedência sobre NODE_VERSION.
   NODE_VERSION = "24"
   NPM_VERSION = "11.21.0"
-  # Indexação: NÃO definir ALLOW_SEARCH_INDEXING aqui. Ver docs/NETLIFY.md.
+  # Indexação e normalização de hostnames: NÃO definir ALLOW_SEARCH_INDEXING
+  # nem NORMALIZE_HOSTNAMES aqui (só na interface, contexto Production).
+  # Ver docs/NETLIFY.md §4.
 
 # /termos serve termos.html; /termos/ → 301 /termos. Sobrepõe-se à definição
 # equivalente da interface (Post processing → Pretty URLs).

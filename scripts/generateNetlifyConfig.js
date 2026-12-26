@@ -23,7 +23,10 @@ try {
   const index = result.indexing.indexable
     ? "indexação PERMITIDA (produção oficial)"
     : `indexação bloqueada — noindex (${result.indexing.reason})`;
-  console.log(`[netlify-config] _headers: ${result.assets} assets imutáveis, ${index}; _redirects: ${result.rules} regras`);
+  const hosts = result.normalization.active
+    ? `normalização de hostnames ATIVA (${result.hostRules} regras por hostname)`
+    : `normalização de hostnames desativada (${result.normalization.reason})`;
+  console.log(`[netlify-config] _headers: ${result.assets} assets imutáveis, ${index}; _redirects: ${result.rules} regras; ${hosts}`);
 } catch (err) {
   console.error(err instanceof Error ? err.message : String(err));
   process.exitCode = 1;
